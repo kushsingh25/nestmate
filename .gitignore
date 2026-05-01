@@ -1,0 +1,46 @@
+# =====================
+# Node / Frontend / Backend
+# =====================
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+
+dist/
+build/
+
+# =====================
+# Environment variables (VERY IMPORTANT)
+# =====================
+.env
+backend/.env
+frontend/.env
+
+# =====================
+# Logs
+# =====================
+*.log
+
+# =====================
+# OS files
+# =====================
+.DS_Store
+
+# =====================
+# Python
+# =====================
+__pycache__/
+*.pyc
+
+# Virtual environment (CRITICAL)
+ml/venv/
+
+# =====================
+# ML artifacts (do not track)
+# =====================
+*.pkl
+*.csv
+
+# =====================
+# Editor / IDE
+# =====================
+.vscode/

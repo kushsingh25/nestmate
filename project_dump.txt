@@ -1,0 +1,5399 @@
+======== PROJECT STRUCTURE ========
+
+
+nestmate-ml/
+│   ├── backend/
+│   │   ├── .env
+│   │   ├── package.json
+│   │   ├── prisma/
+│   │   │   ├── schema.prisma
+│   │   │   ├── seed.js
+│   │   │   ├── migrations/
+│   │   │   │   ├── migration_lock.toml
+│   │   │   │   ├── 20260430194047_add_enums/
+│   │   │   │   │   ├── migration.sql
+│   │   ├── src/
+│   │   │   ├── index.js
+│   │   │   ├── lib/
+│   │   │   │   ├── prisma.js
+│   │   │   ├── middleware/
+│   │   │   │   ├── auth.js
+│   │   │   ├── routes/
+│   │   │   │   ├── auth.js
+│   │   │   │   ├── listings.js
+│   │   │   │   ├── messages.js
+│   │   │   │   ├── pools.js
+│   │   │   │   ├── tags.js
+│   ├── frontend/
+│   │   ├── .gitignore
+│   │   ├── eslint.config.js
+│   │   ├── index.html
+│   │   ├── package.json
+│   │   ├── README.md
+│   │   ├── vite.config.js
+│   │   ├── public/
+│   │   │   ├── favicon.svg
+│   │   │   ├── icons.svg
+│   │   ├── src/
+│   │   │   ├── App.jsx
+│   │   │   ├── index.css
+│   │   │   ├── main.jsx
+│   │   │   ├── api/
+│   │   │   │   ├── client.js
+│   │   │   ├── components/
+│   │   │   │   ├── Navbar.jsx
+│   │   │   ├── context/
+│   │   │   │   ├── AuthContext.jsx
+│   │   │   ├── pages/
+│   │   │   │   ├── Landing.jsx
+│   │   │   │   ├── ListingDetail.jsx
+│   │   │   │   ├── Listings.jsx
+│   │   │   │   ├── Login.jsx
+│   │   │   │   ├── PoolDetail.jsx
+│   │   │   │   ├── Pools.jsx
+│   │   │   │   ├── Profile.jsx
+│   │   │   │   ├── Register.jsx
+│   ├── ml/
+│   │   ├── main.py
+│   │   ├── requirements.txt
+│   │   ├── train.py
+│   │   ├── data/
+│   │   │   ├── generate_profiles.py
+│   │   │   ├── habit_profiles.csv
+│   │   │   ├── preprocess.py
+│   │   │   ├── __init__.py
+│   │   ├── models/
+│   │   │   ├── fraud_model.pkl
+│   │   │   ├── fraud_model.py
+│   │   │   ├── kmeans.pkl
+│   │   │   ├── match_model.py
+│   │   │   ├── __init__.py
+│   │   ├── routers/
+│   │   │   ├── fraud.py
+│   │   │   ├── matching.py
+│   │   │   ├── __init__.py
+
+
+
+________.env------backend/.env--------
+
+DATABASE_URL="postgresql://neondb_owner:npg_bxAlNOIRLX18@ep-noisy-block-ankl2spw.c-6.us-east-1.aws.neon.tech/neondb?sslmode=require"
+JWT_SECRET="dont-look-at-this-555"
+PORT=5000
+FRONTEND_URL="http://localhost:5173"
+ML_SERVICE_URL="http://localhost:8000"
+
+
+________package.json------backend/package.json--------
+
+{
+  "name": "nestmate-backend",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "nodemon src/index.js",
+    "start": "node src/index.js",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "db:generate": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.13.0",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "uuid": "^9.0.1"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.0",
+    "prisma": "^5.13.0"
+  }
+  
+}
+
+
+
+________schema.prisma------backend/prisma/schema.prisma--------
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Core Platform ────────────────────────────────────────────────────────────
+
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  passwordHash  String
+  role          Role     @default(seeker)
+  createdAt     DateTime @default(now())
+
+  habitProfile  HabitProfile?
+  listings      Listing[]
+  savedListings SavedListing[]
+  tags          UserTag[]
+  reviews       ListingReview[]
+  poolMembers   PoolMember[]
+  sentMessages  Message[]
+}
+
+enum Role {
+  seeker
+  lister
+  both
+}
+
+model HabitProfile {
+  id             String        @id @default(uuid())
+  userId         String        @unique
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  diet           Diet
+  smoking        SmokingPref
+  drinking       DrinkingPref
+  sleepSchedule  SleepSchedule
+  workType       WorkType
+  cleanliness    Cleanliness
+  guests         GuestFreq
+  genderPref     String?
+
+  budgetMin      Int?
+  budgetMax      Int?
+  preferredArea  String?
+}
+
+enum Diet {
+  veg
+  non_veg
+  eggetarian
+}
+
+enum SmokingPref {
+  yes
+  no
+  okay_with_it
+}
+
+enum DrinkingPref {
+  yes
+  no
+  socially
+}
+
+enum SleepSchedule {
+  early
+  night_owl
+  flexible
+}
+
+enum WorkType {
+  wfh
+  office
+  college
+}
+
+enum Cleanliness {
+  high
+  moderate
+  chill
+}
+
+enum GuestFreq {
+  frequently
+  rarely
+  never
+}
+
+model Listing {
+  id           String        @id @default(uuid())
+  ownerId      String
+  owner        User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  title        String
+  description  String
+  rent         Int
+  bhkType      BHKType
+  maxOccupants Int
+  area         String
+  city         String
+  lat          Float?
+  lng          Float?
+  photos       String[]
+  status       ListingStatus @default(open)
+  fraudScore   Float?
+  isFlagged    Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+
+  savedBy      SavedListing[]
+  reviews      ListingReview[]
+  pools        Pool[]
+}
+
+enum BHKType {
+  one_bhk
+  two_bhk
+  three_bhk
+  room
+}
+
+enum ListingStatus {
+  open
+  filled
+  removed
+  pending
+}
+
+model SavedListing {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listingId String
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  savedAt   DateTime @default(now())
+
+  @@unique([userId, listingId])
+}
+
+model UserTag {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tag    String
+}
+
+model ListingReview {
+  id          String   @id @default(uuid())
+  listingId   String
+  listing     Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  reviewerId  String
+  reviewer    User     @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  rating      Int
+  comment     String?
+  createdAt   DateTime @default(now())
+
+  @@unique([listingId, reviewerId])
+}
+
+// ─── Pool & Messaging ─────────────────────────────────────────────────────────
+
+model Pool {
+  id               String     @id @default(uuid())
+  listingId        String?
+  listing          Listing?   @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  type             PoolType
+  targetSize       Int
+  currentSize      Int        @default(1)
+  habitScore       Float?
+  arrangementScore Float?
+  finalScore       Float?
+  status           PoolStatus @default(active)
+  preferredArea    String?
+  budgetPerHead    Int?
+  bhkPref          String?
+  createdAt        DateTime   @default(now())
+
+  members          PoolMember[]
+  exitVotes        PoolExitVote[]
+  thread           Thread?
+}
+
+enum PoolType {
+  anchored
+  open
+}
+
+enum PoolStatus {
+  active
+  pending_vote
+  open
+  disbanded
+}
+
+model PoolMember {
+  id                 String   @id @default(uuid())
+  poolId             String
+  pool               Pool     @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  preferredCoRenters Int?
+  okayRoomShare      Boolean  @default(false)
+  joinedAt           DateTime @default(now())
+
+  @@unique([poolId, userId])
+}
+
+model PoolExitVote {
+  id             String      @id @default(uuid())
+  poolId         String
+  pool           Pool        @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  leavingUserId  String
+  outcome        VoteOutcome @default(pending)
+  votesProceed   Int         @default(0)
+  votesReopen    Int         @default(0)
+  votesDisband   Int         @default(0)
+  expiresAt      DateTime
+  resolvedAt     DateTime?
+}
+
+enum VoteOutcome {
+  pending
+  proceed
+  reopen
+  disband
+}
+
+model Thread {
+  id        String    @id @default(uuid())
+  poolId    String    @unique
+  pool      Pool      @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  messages  Message[]
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  threadId  String
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  content   String
+  sentAt    DateTime @default(now())
+}
+
+
+________seed.js------backend/prisma/seed.js--------
+
+/**
+ * seed.js — Populate the NestMate database with test data.
+ *
+ * Creates:
+ *   - 6 users (3 seekers, 2 listers, 1 both) with habit profiles
+ *   - 5 listings across different cities
+ *   - Saved listings, reviews, user tags
+ *   - 2 anchored pools + 1 open pool with members
+ *   - Threads with messages for each pool
+ *
+ * Run:   node prisma/seed.js
+ * Reset: npx prisma db push --force-reset && node prisma/seed.js
+ */
+
+const { PrismaClient } = require("@prisma/client");
+const bcrypt = require("bcryptjs");
+
+const prisma = new PrismaClient();
+
+async function main() {
+  console.log("Seeding NestMate database...\n");
+
+  // ── 1. Users ──────────────────────────────────────────────────────────────────
+  const password = await bcrypt.hash("password123", 10);
+
+  const users = await Promise.all([
+    prisma.user.create({
+      data: {
+        name: "Aarav Sharma",
+        email: "aarav@test.com",
+        passwordHash: password,
+        role: "seeker",
+        habitProfile: {
+          create: {
+            diet: "veg",
+            smoking: "no",
+            drinking: "no",
+            sleepSchedule: "early",
+            workType: "office",
+            cleanliness: "high",
+            guests: "rarely",
+            genderPref: "male",
+            budgetMin: 8000,
+            budgetMax: 15000,
+            preferredArea: "Koramangala",
+          },
+        },
+      },
+    }),
+    prisma.user.create({
+      data: {
+        name: "Priya Patel",
+        email: "priya@test.com",
+        passwordHash: password,
+        role: "seeker",
+        habitProfile: {
+          create: {
+            diet: "veg",
+            smoking: "no",
+            drinking: "socially",
+            sleepSchedule: "night_owl",
+            workType: "wfh",
+            cleanliness: "moderate",
+            guests: "frequently",
+            genderPref: "female",
+            budgetMin: 10000,
+            budgetMax: 20000,
+            preferredArea: "Indiranagar",
+          },
+        },
+      },
+    }),
+    prisma.user.create({
+      data: {
+        name: "Rahul Verma",
+        email: "rahul@test.com",
+        passwordHash: password,
+        role: "seeker",
+        habitProfile: {
+          create: {
+            diet: "non_veg",
+            smoking: "okay_with_it",
+            drinking: "yes",
+            sleepSchedule: "night_owl",
+            workType: "college",
+            cleanliness: "chill",
+            guests: "frequently",
+            genderPref: null,
+            budgetMin: 5000,
+            budgetMax: 12000,
+            preferredArea: "HSR Layout",
+          },
+        },
+      },
+    }),
+    prisma.user.create({
+      data: {
+        name: "Sneha Iyer",
+        email: "sneha@test.com",
+        passwordHash: password,
+        role: "lister",
+        habitProfile: {
+          create: {
+            diet: "eggetarian",
+            smoking: "no",
+            drinking: "socially",
+            sleepSchedule: "flexible",
+            workType: "wfh",
+            cleanliness: "high",
+            guests: "rarely",
+            genderPref: "female",
+            budgetMin: 12000,
+            budgetMax: 25000,
+            preferredArea: "Whitefield",
+          },
+        },
+      },
+    }),
+    prisma.user.create({
+      data: {
+        name: "Karthik Nair",
+        email: "karthik@test.com",
+        passwordHash: password,
+        role: "lister",
+        habitProfile: {
+          create: {
+            diet: "non_veg",
+            smoking: "yes",
+            drinking: "yes",
+            sleepSchedule: "night_owl",
+            workType: "office",
+            cleanliness: "moderate",
+            guests: "rarely",
+            genderPref: "male",
+            budgetMin: 8000,
+            budgetMax: 18000,
+            preferredArea: "Koramangala",
+          },
+        },
+      },
+    }),
+    prisma.user.create({
+      data: {
+        name: "Meera Gupta",
+        email: "meera@test.com",
+        passwordHash: password,
+        role: "both",
+        habitProfile: {
+          create: {
+            diet: "veg",
+            smoking: "no",
+            drinking: "no",
+            sleepSchedule: "early",
+            workType: "office",
+            cleanliness: "high",
+            guests: "never",
+            genderPref: "female",
+            budgetMin: 10000,
+            budgetMax: 20000,
+            preferredArea: "Indiranagar",
+          },
+        },
+      },
+    }),
+  ]);
+
+  console.log(`Created ${users.length} users`);
+
+  const [aarav, priya, rahul, sneha, karthik, meera] = users;
+
+  // ── 2. Listings ───────────────────────────────────────────────────────────────
+
+  const listings = await Promise.all([
+    prisma.listing.create({
+      data: {
+        ownerId: sneha.id,
+        title: "Spacious 2BHK in Whitefield with balcony",
+        description:
+          "Fully furnished 2BHK apartment near ITPL. Gym, pool, 24/7 security. Close to cafes and metro. Looking for clean, responsible flatmates.",
+        rent: 18000,
+        bhkType: "two_bhk",
+        maxOccupants: 3,
+        area: "Whitefield",
+        city: "Bangalore",
+        lat: 12.9698,
+        lng: 77.7500,
+        photos: [
+          "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688",
+          "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2",
+        ],
+        status: "open",
+        fraudScore: 0.12,
+        isFlagged: false,
+      },
+    }),
+    prisma.listing.create({
+      data: {
+        ownerId: karthik.id,
+        title: "Cozy room in Koramangala 4th Block",
+        description:
+          "Single room in a 3BHK shared flat. Walking distance to Forum Mall. Maid and cook included. Pets welcome.",
+        rent: 12000,
+        bhkType: "room",
+        maxOccupants: 1,
+        area: "Koramangala",
+        city: "Bangalore",
+        lat: 12.9352,
+        lng: 77.6245,
+        photos: [
+          "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267",
+        ],
+        status: "open",
+        fraudScore: 0.08,
+        isFlagged: false,
+      },
+    }),
+    prisma.listing.create({
+      data: {
+        ownerId: karthik.id,
+        title: "Modern 3BHK in HSR Layout",
+        description:
+          "Brand new 3BHK with modular kitchen and wooden flooring. Gated community, park view. Ideal for working professionals.",
+        rent: 28000,
+        bhkType: "three_bhk",
+        maxOccupants: 4,
+        area: "HSR Layout",
+        city: "Bangalore",
+        lat: 12.9116,
+        lng: 77.6389,
+        photos: [
+          "https://images.unsplash.com/photo-1560185893-a55cbc8c57e8",
+          "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2",
+          "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688",
+        ],
+        status: "open",
+        fraudScore: 0.05,
+        isFlagged: false,
+      },
+    }),
+    prisma.listing.create({
+      data: {
+        ownerId: meera.id,
+        title: "1BHK near Indiranagar Metro",
+        description:
+          "Compact 1BHK, ideal for a couple or single occupant. 2 min walk to metro station. Fully furnished with AC.",
+        rent: 15000,
+        bhkType: "one_bhk",
+        maxOccupants: 2,
+        area: "Indiranagar",
+        city: "Bangalore",
+        lat: 12.9784,
+        lng: 77.6408,
+        photos: [
+          "https://images.unsplash.com/photo-1493809842364-78817add7ffb",
+        ],
+        status: "open",
+        fraudScore: 0.15,
+        isFlagged: false,
+      },
+    }),
+    prisma.listing.create({
+      data: {
+        ownerId: sneha.id,
+        title: "Suspicious deal — 3BHK for 3000/month in MG Road",
+        description:
+          "Huge 3BHK with all amenities. Rent only 3000. Contact immediately. Cash only. No visits before payment.",
+        rent: 3000,
+        bhkType: "three_bhk",
+        maxOccupants: 5,
+        area: "MG Road",
+        city: "Bangalore",
+        lat: 12.9756,
+        lng: 77.6065,
+        photos: [],
+        status: "open",
+        fraudScore: 0.89,
+        isFlagged: true,
+      },
+    }),
+  ]);
+
+  console.log(`Created ${listings.length} listings`);
+
+  const [whitefield2bhk, koramangalaRoom, hsr3bhk, indiranagarr1bhk, flaggedListing] = listings;
+
+  // ── 3. Saved Listings ─────────────────────────────────────────────────────────
+
+  await Promise.all([
+    prisma.savedListing.create({
+      data: { userId: aarav.id, listingId: whitefield2bhk.id },
+    }),
+    prisma.savedListing.create({
+      data: { userId: aarav.id, listingId: koramangalaRoom.id },
+    }),
+    prisma.savedListing.create({
+      data: { userId: priya.id, listingId: indiranagarr1bhk.id },
+    }),
+    prisma.savedListing.create({
+      data: { userId: rahul.id, listingId: hsr3bhk.id },
+    }),
+    prisma.savedListing.create({
+      data: { userId: meera.id, listingId: whitefield2bhk.id },
+    }),
+  ]);
+
+  console.log("Created saved listings");
+
+  // ── 4. Reviews ────────────────────────────────────────────────────────────────
+
+  await Promise.all([
+    prisma.listingReview.create({
+      data: {
+        listingId: whitefield2bhk.id,
+        reviewerId: aarav.id,
+        rating: 4,
+        comment: "Great location, clean apartment. Landlord is responsive.",
+      },
+    }),
+    prisma.listingReview.create({
+      data: {
+        listingId: whitefield2bhk.id,
+        reviewerId: priya.id,
+        rating: 5,
+        comment: "Loved the balcony view! Highly recommended.",
+      },
+    }),
+    prisma.listingReview.create({
+      data: {
+        listingId: koramangalaRoom.id,
+        reviewerId: rahul.id,
+        rating: 3,
+        comment: "Decent room but a bit small. Good for the price though.",
+      },
+    }),
+    prisma.listingReview.create({
+      data: {
+        listingId: hsr3bhk.id,
+        reviewerId: aarav.id,
+        rating: 5,
+        comment: "Beautiful flat, modern interiors. Absolutely worth it.",
+      },
+    }),
+    prisma.listingReview.create({
+      data: {
+        listingId: indiranagarr1bhk.id,
+        reviewerId: meera.id,
+        rating: 4,
+        comment: "Perfect for solo living. Metro access is a huge plus.",
+      },
+    }),
+  ]);
+
+  console.log("Created reviews");
+
+  // ── 5. User Tags ──────────────────────────────────────────────────────────────
+
+  await Promise.all([
+    prisma.userTag.create({ data: { userId: aarav.id, tag: "vegetarian" } }),
+    prisma.userTag.create({ data: { userId: aarav.id, tag: "early-riser" } }),
+    prisma.userTag.create({ data: { userId: aarav.id, tag: "no-smoking" } }),
+    prisma.userTag.create({ data: { userId: priya.id, tag: "wfh" } }),
+    prisma.userTag.create({ data: { userId: priya.id, tag: "pet-friendly" } }),
+    prisma.userTag.create({ data: { userId: rahul.id, tag: "college-student" } }),
+    prisma.userTag.create({ data: { userId: rahul.id, tag: "party-friendly" } }),
+    prisma.userTag.create({ data: { userId: meera.id, tag: "vegetarian" } }),
+    prisma.userTag.create({ data: { userId: meera.id, tag: "no-smoking" } }),
+  ]);
+
+  console.log("Created user tags");
+
+  // ── 6. Pools ──────────────────────────────────────────────────────────────────
+
+  // Pool 1: Anchored pool for the Whitefield 2BHK (Aarav created, Meera joined)
+  const pool1 = await prisma.pool.create({
+    data: {
+      listingId: whitefield2bhk.id,
+      type: "anchored",
+      targetSize: 3,
+      currentSize: 2,
+      status: "active",
+      members: {
+        create: [
+          {
+            userId: aarav.id,
+            preferredCoRenters: 3,
+            okayRoomShare: false,
+          },
+          {
+            userId: meera.id,
+            preferredCoRenters: 2,
+            okayRoomShare: false,
+          },
+        ],
+      },
+      thread: { create: {} },
+    },
+    include: { thread: true },
+  });
+
+  // Pool 2: Anchored pool for the HSR 3BHK (Rahul created, Priya joined)
+  const pool2 = await prisma.pool.create({
+    data: {
+      listingId: hsr3bhk.id,
+      type: "anchored",
+      targetSize: 4,
+      currentSize: 2,
+      status: "active",
+      members: {
+        create: [
+          {
+            userId: rahul.id,
+            preferredCoRenters: 3,
+            okayRoomShare: true,
+          },
+          {
+            userId: priya.id,
+            preferredCoRenters: 3,
+            okayRoomShare: false,
+          },
+        ],
+      },
+      thread: { create: {} },
+    },
+    include: { thread: true },
+  });
+
+  // Pool 3: Open pool (no listing yet — Aarav and Priya looking together)
+  const pool3 = await prisma.pool.create({
+    data: {
+      type: "open",
+      targetSize: 3,
+      currentSize: 2,
+      status: "active",
+      preferredArea: "Indiranagar",
+      budgetPerHead: 10000,
+      bhkPref: "two_bhk",
+      members: {
+        create: [
+          {
+            userId: priya.id,
+            preferredCoRenters: 3,
+            okayRoomShare: false,
+          },
+          {
+            userId: meera.id,
+            preferredCoRenters: 3,
+            okayRoomShare: false,
+          },
+        ],
+      },
+      thread: { create: {} },
+    },
+    include: { thread: true },
+  });
+
+  console.log("Created 3 pools (2 anchored, 1 open)");
+
+  // ── 7. Messages ───────────────────────────────────────────────────────────────
+
+  // Pool 1 thread messages
+  await prisma.message.createMany({
+    data: [
+      {
+        threadId: pool1.thread.id,
+        senderId: aarav.id,
+        content: "Hey! I just created this pool for the Whitefield flat. Looks great right?",
+        sentAt: new Date("2026-04-25T10:00:00Z"),
+      },
+      {
+        threadId: pool1.thread.id,
+        senderId: meera.id,
+        content: "Yes! I visited it last week. The balcony is amazing. When should we schedule a joint visit?",
+        sentAt: new Date("2026-04-25T10:15:00Z"),
+      },
+      {
+        threadId: pool1.thread.id,
+        senderId: aarav.id,
+        content: "How about this Saturday at 11 AM?",
+        sentAt: new Date("2026-04-25T10:20:00Z"),
+      },
+      {
+        threadId: pool1.thread.id,
+        senderId: meera.id,
+        content: "Works for me! We still need one more person though.",
+        sentAt: new Date("2026-04-25T10:25:00Z"),
+      },
+    ],
+  });
+
+  // Pool 2 thread messages
+  await prisma.message.createMany({
+    data: [
+      {
+        threadId: pool2.thread.id,
+        senderId: rahul.id,
+        content: "This 3BHK in HSR is perfect! Anyone else interested?",
+        sentAt: new Date("2026-04-26T14:00:00Z"),
+      },
+      {
+        threadId: pool2.thread.id,
+        senderId: priya.id,
+        content: "I'm in! The rent split would be around 7k per person with 4 people.",
+        sentAt: new Date("2026-04-26T14:30:00Z"),
+      },
+      {
+        threadId: pool2.thread.id,
+        senderId: rahul.id,
+        content: "Yeah that's a great deal. The modular kitchen is a huge plus for me.",
+        sentAt: new Date("2026-04-26T14:45:00Z"),
+      },
+    ],
+  });
+
+  // Pool 3 thread messages
+  await prisma.message.createMany({
+    data: [
+      {
+        threadId: pool3.thread.id,
+        senderId: priya.id,
+        content: "Let's start looking for 2BHK options in Indiranagar. Budget around 10k each.",
+        sentAt: new Date("2026-04-27T09:00:00Z"),
+      },
+      {
+        threadId: pool3.thread.id,
+        senderId: meera.id,
+        content: "Sounds good! I found a couple of options on the listings page. Should we shortlist?",
+        sentAt: new Date("2026-04-27T09:30:00Z"),
+      },
+    ],
+  });
+
+  console.log("Created messages in pool threads");
+
+  // ── Summary ───────────────────────────────────────────────────────────────────
+
+  console.log("\n" + "=".repeat(60));
+  console.log("Seed complete! Here's what was created:\n");
+  console.log("USERS (all passwords: password123):");
+  console.log("  aarav@test.com    — seeker  (veg, no-smoking, early riser)");
+  console.log("  priya@test.com    — seeker  (veg, WFH, night owl)");
+  console.log("  rahul@test.com    — seeker  (non-veg, college, chill)");
+  console.log("  sneha@test.com    — lister  (eggetarian, WFH)");
+  console.log("  karthik@test.com  — lister  (non-veg, smoker, night owl)");
+  console.log("  meera@test.com    — both    (veg, no-smoking, early riser)");
+  console.log("");
+  console.log("LISTINGS:");
+  console.log("  1. Spacious 2BHK in Whitefield — ₹18,000 (fraud: 0.12)");
+  console.log("  2. Cozy room in Koramangala    — ₹12,000 (fraud: 0.08)");
+  console.log("  3. Modern 3BHK in HSR Layout   — ₹28,000 (fraud: 0.05)");
+  console.log("  4. 1BHK near Indiranagar Metro — ₹15,000 (fraud: 0.15)");
+  console.log("  5. Suspicious 3BHK MG Road     — ₹3,000  (FLAGGED, fraud: 0.89)");
+  console.log("");
+  console.log("POOLS:");
+  console.log("  1. Anchored → Whitefield 2BHK (Aarav + Meera, needs 1 more)");
+  console.log("  2. Anchored → HSR 3BHK (Rahul + Priya, needs 2 more)");
+  console.log("  3. Open pool → Indiranagar area (Priya + Meera, needs 1 more)");
+  console.log("");
+  console.log("Each pool has a chat thread with sample messages.");
+  console.log("=".repeat(60));
+}
+
+main()
+  .catch((e) => {
+    console.error("Seed failed:", e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());
+
+
+
+________migration_lock.toml------backend/prisma/migrations/migration_lock.toml--------
+
+# Please do not edit this file manually
+# It should be added in your version-control system (i.e. Git)
+provider = "postgresql"
+
+
+________migration.sql------backend/prisma/migrations/20260430194047_add_enums/migration.sql--------
+
+-- CreateEnum
+CREATE TYPE "Role" AS ENUM ('seeker', 'lister', 'both');
+
+-- CreateEnum
+CREATE TYPE "Diet" AS ENUM ('veg', 'non_veg', 'eggetarian');
+
+-- CreateEnum
+CREATE TYPE "SmokingPref" AS ENUM ('yes', 'no', 'okay_with_it');
+
+-- CreateEnum
+CREATE TYPE "DrinkingPref" AS ENUM ('yes', 'no', 'socially');
+
+-- CreateEnum
+CREATE TYPE "SleepSchedule" AS ENUM ('early', 'night_owl', 'flexible');
+
+-- CreateEnum
+CREATE TYPE "WorkType" AS ENUM ('wfh', 'office', 'college');
+
+-- CreateEnum
+CREATE TYPE "Cleanliness" AS ENUM ('high', 'moderate', 'chill');
+
+-- CreateEnum
+CREATE TYPE "GuestFreq" AS ENUM ('frequently', 'rarely', 'never');
+
+-- CreateEnum
+CREATE TYPE "BHKType" AS ENUM ('one_bhk', 'two_bhk', 'three_bhk', 'room');
+
+-- CreateEnum
+CREATE TYPE "ListingStatus" AS ENUM ('open', 'filled', 'removed', 'pending');
+
+-- CreateEnum
+CREATE TYPE "PoolType" AS ENUM ('anchored', 'open');
+
+-- CreateEnum
+CREATE TYPE "PoolStatus" AS ENUM ('active', 'pending_vote', 'open', 'disbanded');
+
+-- CreateEnum
+CREATE TYPE "VoteOutcome" AS ENUM ('pending', 'proceed', 'reopen', 'disband');
+
+-- CreateTable
+CREATE TABLE "User" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "passwordHash" TEXT NOT NULL,
+    "role" "Role" NOT NULL DEFAULT 'seeker',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "User_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "HabitProfile" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "diet" "Diet" NOT NULL,
+    "smoking" "SmokingPref" NOT NULL,
+    "drinking" "DrinkingPref" NOT NULL,
+    "sleepSchedule" "SleepSchedule" NOT NULL,
+    "workType" "WorkType" NOT NULL,
+    "cleanliness" "Cleanliness" NOT NULL,
+    "guests" "GuestFreq" NOT NULL,
+    "genderPref" TEXT,
+    "budgetMin" INTEGER,
+    "budgetMax" INTEGER,
+    "preferredArea" TEXT,
+
+    CONSTRAINT "HabitProfile_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Listing" (
+    "id" TEXT NOT NULL,
+    "ownerId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "rent" INTEGER NOT NULL,
+    "bhkType" "BHKType" NOT NULL,
+    "maxOccupants" INTEGER NOT NULL,
+    "area" TEXT NOT NULL,
+    "city" TEXT NOT NULL,
+    "lat" DOUBLE PRECISION,
+    "lng" DOUBLE PRECISION,
+    "photos" TEXT[],
+    "status" "ListingStatus" NOT NULL DEFAULT 'open',
+    "fraudScore" DOUBLE PRECISION,
+    "isFlagged" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Listing_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "SavedListing" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "listingId" TEXT NOT NULL,
+    "savedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "SavedListing_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "UserTag" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "tag" TEXT NOT NULL,
+
+    CONSTRAINT "UserTag_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ListingReview" (
+    "id" TEXT NOT NULL,
+    "listingId" TEXT NOT NULL,
+    "reviewerId" TEXT NOT NULL,
+    "rating" INTEGER NOT NULL,
+    "comment" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ListingReview_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Pool" (
+    "id" TEXT NOT NULL,
+    "listingId" TEXT,
+    "type" "PoolType" NOT NULL,
+    "targetSize" INTEGER NOT NULL,
+    "currentSize" INTEGER NOT NULL DEFAULT 1,
+    "habitScore" DOUBLE PRECISION,
+    "arrangementScore" DOUBLE PRECISION,
+    "finalScore" DOUBLE PRECISION,
+    "status" "PoolStatus" NOT NULL DEFAULT 'active',
+    "preferredArea" TEXT,
+    "budgetPerHead" INTEGER,
+    "bhkPref" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Pool_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "PoolMember" (
+    "id" TEXT NOT NULL,
+    "poolId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "preferredCoRenters" INTEGER,
+    "okayRoomShare" BOOLEAN NOT NULL DEFAULT false,
+    "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "PoolMember_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "PoolExitVote" (
+    "id" TEXT NOT NULL,
+    "poolId" TEXT NOT NULL,
+    "leavingUserId" TEXT NOT NULL,
+    "outcome" "VoteOutcome" NOT NULL DEFAULT 'pending',
+    "votesProceed" INTEGER NOT NULL DEFAULT 0,
+    "votesReopen" INTEGER NOT NULL DEFAULT 0,
+    "votesDisband" INTEGER NOT NULL DEFAULT 0,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "resolvedAt" TIMESTAMP(3),
+
+    CONSTRAINT "PoolExitVote_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Thread" (
+    "id" TEXT NOT NULL,
+    "poolId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Thread_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Message" (
+    "id" TEXT NOT NULL,
+    "threadId" TEXT NOT NULL,
+    "senderId" TEXT NOT NULL,
+    "content" TEXT NOT NULL,
+    "sentAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Message_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "HabitProfile_userId_key" ON "HabitProfile"("userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "SavedListing_userId_listingId_key" ON "SavedListing"("userId", "listingId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ListingReview_listingId_reviewerId_key" ON "ListingReview"("listingId", "reviewerId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "PoolMember_poolId_userId_key" ON "PoolMember"("poolId", "userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Thread_poolId_key" ON "Thread"("poolId");
+
+-- AddForeignKey
+ALTER TABLE "HabitProfile" ADD CONSTRAINT "HabitProfile_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Listing" ADD CONSTRAINT "Listing_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SavedListing" ADD CONSTRAINT "SavedListing_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SavedListing" ADD CONSTRAINT "SavedListing_listingId_fkey" FOREIGN KEY ("listingId") REFERENCES "Listing"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "UserTag" ADD CONSTRAINT "UserTag_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ListingReview" ADD CONSTRAINT "ListingReview_listingId_fkey" FOREIGN KEY ("listingId") REFERENCES "Listing"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ListingReview" ADD CONSTRAINT "ListingReview_reviewerId_fkey" FOREIGN KEY ("reviewerId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Pool" ADD CONSTRAINT "Pool_listingId_fkey" FOREIGN KEY ("listingId") REFERENCES "Listing"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "PoolMember" ADD CONSTRAINT "PoolMember_poolId_fkey" FOREIGN KEY ("poolId") REFERENCES "Pool"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "PoolMember" ADD CONSTRAINT "PoolMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "PoolExitVote" ADD CONSTRAINT "PoolExitVote_poolId_fkey" FOREIGN KEY ("poolId") REFERENCES "Pool"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Thread" ADD CONSTRAINT "Thread_poolId_fkey" FOREIGN KEY ("poolId") REFERENCES "Pool"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Message" ADD CONSTRAINT "Message_threadId_fkey" FOREIGN KEY ("threadId") REFERENCES "Thread"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Message" ADD CONSTRAINT "Message_senderId_fkey" FOREIGN KEY ("senderId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+
+
+________index.js------backend/src/index.js--------
+
+require("dotenv").config();
+const express = require("express");
+const cors    = require("cors");
+
+const authRoutes     = require("./routes/auth");
+const listingRoutes  = require("./routes/listings");
+const tagRoutes      = require("./routes/tags");
+const poolsRouter    = require("./routes/pools");
+const messagesRouter = require("./routes/messages");
+
+const app = express();
+
+// ── Middleware ─────────────────────────────────────────────────────────────────
+app.use(cors({ origin: process.env.FRONTEND_URL ?? "http://localhost:5173" }));
+app.use(express.json());
+
+// ── Routes ─────────────────────────────────────────────────────────────────────
+app.use("/api/v1/auth",     authRoutes);
+app.use("/api/v1/listings", listingRoutes);
+app.use("/api/v1/tags",     tagRoutes);
+app.use("/api/v1/pools",    poolsRouter);
+app.use("/api/v1/threads",  messagesRouter);
+
+// ── Health check ───────────────────────────────────────────────────────────────
+app.get("/health", (_, res) => res.json({ status: "ok" }));
+
+// ── Global error handler ───────────────────────────────────────────────────────
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: "Internal server error" });
+});
+
+// ── 48h vote timeout background job ───────────────────────────────────────────
+// Runs every 15 minutes. Auto-resolves expired exit votes to "reopen".
+const prisma = require("./lib/prisma");
+setInterval(async () => {
+  try {
+    const expired = await prisma.poolExitVote.findMany({
+      where: { outcome: "pending", expiresAt: { lt: new Date() } },
+    });
+    for (const vote of expired) {
+      await prisma.$transaction([
+        prisma.poolExitVote.update({
+          where: { id: vote.id },
+          data: { outcome: "reopen", resolvedAt: new Date() },
+        }),
+        prisma.pool.update({
+          where: { id: vote.poolId },
+          data: { status: "open" },
+        }),
+      ]);
+      console.log(`[vote-timeout] Pool ${vote.poolId} auto-reopened.`);
+    }
+  } catch (e) {
+    console.error("[vote-timeout] Error:", e.message);
+  }
+}, 15 * 60 * 1000); // every 15 minutes
+
+// ── Start ──────────────────────────────────────────────────────────────────────
+const PORT = process.env.PORT ?? 5000;
+app.listen(PORT, () => console.log(`NestMate backend running on port ${PORT}`));
+
+
+________prisma.js------backend/src/lib/prisma.js--------
+
+const { PrismaClient } = require("@prisma/client");
+
+// Prevent multiple instances in dev (hot reload creates new connections)
+const globalForPrisma = globalThis;
+
+const prisma = globalForPrisma.prisma ?? new PrismaClient();
+
+if (process.env.NODE_ENV !== "production") {
+  globalForPrisma.prisma = prisma;
+}
+
+module.exports = prisma;
+
+
+
+________auth.js------backend/src/middleware/auth.js--------
+
+const jwt = require("jsonwebtoken");
+
+function authenticate(req, res, next) {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith("Bearer ")) {
+    return res.status(401).json({ error: "Missing or invalid Authorization header" });
+  }
+
+  const token = header.split(" ")[1];
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    req.userId = payload.userId;
+    next();
+  } catch {
+    return res.status(401).json({ error: "Invalid or expired token" });
+  }
+}
+
+module.exports = { authenticate };
+
+
+
+________auth.js------backend/src/routes/auth.js--------
+
+const router = require("express").Router();
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const prisma = require("../lib/prisma");
+const { authenticate } = require("../middleware/auth");
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+
+function signToken(userId) {
+  return jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: "7d" });
+}
+
+// Strip passwordHash from any user object before sending
+function safeUser(user) {
+  const { passwordHash, ...rest } = user;
+  return rest;
+}
+
+// ── POST /auth/register ────────────────────────────────────────────────────────
+
+router.post("/register", async (req, res) => {
+  const { name, email, password, role } = req.body;
+
+  if (!name || !email || !password) {
+    return res.status(400).json({ error: "name, email and password are required" });
+  }
+
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing) {
+    return res.status(409).json({ error: "Email already registered" });
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  const user = await prisma.user.create({
+    data: { name, email, passwordHash, role: role ?? "seeker" },
+  });
+
+  return res.status(201).json({ token: signToken(user.id), user: safeUser(user) });
+});
+
+// ── POST /auth/login ───────────────────────────────────────────────────────────
+
+router.post("/login", async (req, res) => {
+  const { email, password } = req.body;
+
+  if (!email || !password) {
+    return res.status(400).json({ error: "email and password are required" });
+  }
+
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    return res.status(401).json({ error: "Invalid credentials" });
+  }
+
+  const valid = await bcrypt.compare(password, user.passwordHash);
+  if (!valid) {
+    return res.status(401).json({ error: "Invalid credentials" });
+  }
+
+  return res.json({ token: signToken(user.id), user: safeUser(user) });
+});
+
+// ── GET /auth/me ───────────────────────────────────────────────────────────────
+
+router.get("/me", authenticate, async (req, res) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.userId },
+    include: { habitProfile: true },
+  });
+
+  if (!user) return res.status(404).json({ error: "User not found" });
+
+  return res.json(safeUser(user));
+});
+
+// ── PATCH /auth/me ─────────────────────────────────────────────────────────────
+// Updates base profile fields and/or habit profile in one call.
+// Habit profile is created if it doesn't exist yet (upsert).
+
+router.patch("/me", authenticate, async (req, res) => {
+  const { name, role, habitProfile } = req.body;
+
+  // Update base user fields (only what was sent)
+  const userUpdate = {};
+  if (name) userUpdate.name = name;
+  if (role) userUpdate.role = role;
+
+  const user = await prisma.user.update({
+    where: { id: req.userId },
+    data: {
+      ...userUpdate,
+      ...(habitProfile && {
+        habitProfile: {
+          upsert: {
+            create: habitProfile,
+            update: habitProfile,
+          },
+        },
+      }),
+    },
+    include: { habitProfile: true },
+  });
+
+  return res.json(safeUser(user));
+});
+
+module.exports = router;
+
+
+
+________listings.js------backend/src/routes/listings.js--------
+
+const router = require("express").Router();
+const prisma = require("../lib/prisma");
+const { authenticate } = require("../middleware/auth");
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+
+// Calls ML microservice to score a listing. Fire-and-forget — listing goes
+// live immediately, score is applied when the ML service responds.
+async function triggerMLScoring(listingId) {
+  try {
+    const listing = await prisma.listing.findUnique({ where: { id: listingId } });
+    const res = await fetch(`${process.env.ML_SERVICE_URL}/ml/score-listing`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ listing }),
+    });
+    if (!res.ok) return;
+    const { fraud_score, is_flagged } = await res.json();
+    await prisma.listing.update({
+      where: { id: listingId },
+      data: { fraudScore: fraud_score, isFlagged: is_flagged, status: "open" },
+    });
+  } catch {
+    // ML service unavailable — listing stays in pending, can be retried
+    console.error("ML scoring failed for listing", listingId);
+  }
+}
+
+// ── GET /listings ──────────────────────────────────────────────────────────────
+// Query params: city, budget_min, budget_max, bhk_type, area, tags (comma-sep)
+
+router.get("/", async (req, res) => {
+  const { city, budget_min, budget_max, bhk_type, area, tags } = req.query;
+
+  // FIX: removed `isFlagged: false` — flagged listings are returned to the
+  // frontend which shows a warning badge on them. Hiding them here was a bug.
+  const where = {
+    status: { not: "removed" },
+  };
+
+  if (city) where.city = { contains: city, mode: "insensitive" };
+  if (area) where.area = { contains: area, mode: "insensitive" };
+  if (bhk_type) where.bhkType = bhk_type;
+  if (budget_min || budget_max) {
+    where.rent = {};
+    if (budget_min) where.rent.gte = parseInt(budget_min);
+    if (budget_max) where.rent.lte = parseInt(budget_max);
+  }
+
+  // Tag filter: only return listings whose owner has all requested tags
+  // (Tags are user-created search labels, not listing attributes)
+  let ownerIds;
+  if (tags) {
+    const tagList = tags.split(",").map((t) => t.trim());
+    const usersWithTags = await prisma.userTag.findMany({
+      where: { tag: { in: tagList } },
+      select: { userId: true },
+    });
+    ownerIds = [...new Set(usersWithTags.map((u) => u.userId))];
+    where.ownerId = { in: ownerIds };
+  }
+
+  const listings = await prisma.listing.findMany({
+    where,
+    include: {
+      owner: { select: { id: true, name: true, email: true } },
+      _count: { select: { reviews: true, savedBy: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  // Include flagged listings but mark them — frontend shows warning badge
+  return res.json(listings);
+});
+
+// ── GET /listings/:id ──────────────────────────────────────────────────────────
+
+router.get("/:id", async (req, res) => {
+  const listing = await prisma.listing.findUnique({
+    where: { id: req.params.id },
+    include: {
+      owner: { select: { id: true, name: true, email: true } },
+      reviews: {
+        include: { reviewer: { select: { id: true, name: true } } },
+        orderBy: { createdAt: "desc" },
+      },
+      _count: { select: { savedBy: true } },
+    },
+  });
+
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+  return res.json(listing);
+});
+
+// ── POST /listings ─────────────────────────────────────────────────────────────
+
+router.post("/", authenticate, async (req, res) => {
+  const { title, description, rent, bhkType, maxOccupants, area, city, lat, lng, photos } =
+    req.body;
+
+  if (!title || !description || !rent || !bhkType || !maxOccupants || !area || !city) {
+    return res.status(400).json({ error: "Missing required listing fields" });
+  }
+
+  const listing = await prisma.listing.create({
+    data: {
+      ownerId: req.userId,
+      title,
+      description,
+      rent: parseInt(rent),
+      bhkType,
+      maxOccupants: parseInt(maxOccupants),
+      area,
+      city,
+      lat: lat ? parseFloat(lat) : null,
+      lng: lng ? parseFloat(lng) : null,
+      photos: photos ?? [],
+      status: "pending", // goes live after ML score returns
+    },
+  });
+
+  // Fire-and-forget ML scoring — don't await
+  triggerMLScoring(listing.id);
+
+  return res.status(201).json(listing);
+});
+
+// ── PATCH /listings/:id ────────────────────────────────────────────────────────
+
+router.patch("/:id", authenticate, async (req, res) => {
+  const listing = await prisma.listing.findUnique({ where: { id: req.params.id } });
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+  if (listing.ownerId !== req.userId) return res.status(403).json({ error: "Forbidden" });
+
+  const { title, description, rent, bhkType, maxOccupants, area, city, lat, lng, photos, status } =
+    req.body;
+
+  const updated = await prisma.listing.update({
+    where: { id: req.params.id },
+    data: {
+      ...(title && { title }),
+      ...(description && { description }),
+      ...(rent && { rent: parseInt(rent) }),
+      ...(bhkType && { bhkType }),
+      ...(maxOccupants && { maxOccupants: parseInt(maxOccupants) }),
+      ...(area && { area }),
+      ...(city && { city }),
+      ...(lat !== undefined && { lat: parseFloat(lat) }),
+      ...(lng !== undefined && { lng: parseFloat(lng) }),
+      ...(photos && { photos }),
+      ...(status && { status }),
+    },
+  });
+
+  return res.json(updated);
+});
+
+// ── DELETE /listings/:id ───────────────────────────────────────────────────────
+
+router.delete("/:id", authenticate, async (req, res) => {
+  const listing = await prisma.listing.findUnique({ where: { id: req.params.id } });
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+  if (listing.ownerId !== req.userId) return res.status(403).json({ error: "Forbidden" });
+
+  // Soft delete — keeps the record, removes from search results
+  await prisma.listing.update({ where: { id: req.params.id }, data: { status: "removed" } });
+  return res.status(204).send();
+});
+
+// ── POST /listings/:id/save ────────────────────────────────────────────────────
+
+router.post("/:id/save", authenticate, async (req, res) => {
+  const listing = await prisma.listing.findUnique({ where: { id: req.params.id } });
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+
+  try {
+    const saved = await prisma.savedListing.create({
+      data: { userId: req.userId, listingId: req.params.id },
+    });
+    return res.status(201).json(saved);
+  } catch {
+    return res.status(409).json({ error: "Already saved" });
+  }
+});
+
+// ── DELETE /listings/:id/save ──────────────────────────────────────────────────
+
+router.delete("/:id/save", authenticate, async (req, res) => {
+  await prisma.savedListing.deleteMany({
+    where: { userId: req.userId, listingId: req.params.id },
+  });
+  return res.status(204).send();
+});
+
+// ── GET /listings/:id/reviews ──────────────────────────────────────────────────
+
+router.get("/:id/reviews", async (req, res) => {
+  const reviews = await prisma.listingReview.findMany({
+    where: { listingId: req.params.id },
+    include: { reviewer: { select: { id: true, name: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  return res.json(reviews);
+});
+
+// ── POST /listings/:id/reviews ─────────────────────────────────────────────────
+
+router.post("/:id/reviews", authenticate, async (req, res) => {
+  const { rating, comment } = req.body;
+
+  if (!rating || rating < 1 || rating > 5) {
+    return res.status(400).json({ error: "rating must be an integer between 1 and 5" });
+  }
+
+  const listing = await prisma.listing.findUnique({ where: { id: req.params.id } });
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+
+  try {
+    const review = await prisma.listingReview.create({
+      data: {
+        listingId: req.params.id,
+        reviewerId: req.userId,
+        rating: parseInt(rating),
+        comment: comment ?? null,
+      },
+      include: { reviewer: { select: { id: true, name: true } } },
+    });
+    return res.status(201).json(review);
+  } catch {
+    return res.status(409).json({ error: "You have already reviewed this listing" });
+  }
+});
+
+module.exports = router;
+
+
+________messages.js------backend/src/routes/messages.js--------
+
+const router = require("express").Router();
+const prisma = require("../lib/prisma");
+const { authenticate } = require("../middleware/auth");
+
+// ── GET /threads/:poolId ───────────────────────────────────────────────────────
+// Get the thread for a pool. Thread is auto-created when pool is created.
+
+router.get("/:poolId", authenticate, async (req, res) => {
+  // Verify requester is a pool member
+  const membership = await prisma.poolMember.findUnique({
+    where: {
+      poolId_userId: { poolId: req.params.poolId, userId: req.userId },
+    },
+  });
+  if (!membership) {
+    return res.status(403).json({ error: "You are not a member of this pool" });
+  }
+
+  const thread = await prisma.thread.findUnique({
+    where: { poolId: req.params.poolId },
+    include: {
+      pool: {
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          listing: { select: { id: true, title: true, area: true } },
+        },
+      },
+    },
+  });
+
+  if (!thread) return res.status(404).json({ error: "Thread not found" });
+  return res.json(thread);
+});
+
+// ── GET /threads/:poolId/messages ──────────────────────────────────────────────
+// Paginated message history. Query params: page (default 1), limit (default 30)
+
+router.get("/:poolId/messages", authenticate, async (req, res) => {
+  const membership = await prisma.poolMember.findUnique({
+    where: {
+      poolId_userId: { poolId: req.params.poolId, userId: req.userId },
+    },
+  });
+  if (!membership) {
+    return res.status(403).json({ error: "You are not a member of this pool" });
+  }
+
+  const thread = await prisma.thread.findUnique({
+    where: { poolId: req.params.poolId },
+  });
+  if (!thread) return res.status(404).json({ error: "Thread not found" });
+
+  const page = Math.max(1, parseInt(req.query.page ?? 1));
+  const limit = Math.min(100, parseInt(req.query.limit ?? 30));
+  const skip = (page - 1) * limit;
+
+  const [messages, total] = await prisma.$transaction([
+    prisma.message.findMany({
+      where: { threadId: thread.id },
+      include: { sender: { select: { id: true, name: true } } },
+      orderBy: { sentAt: "asc" },
+      skip,
+      take: limit,
+    }),
+    prisma.message.count({ where: { threadId: thread.id } }),
+  ]);
+
+  return res.json({
+    messages,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  });
+});
+
+// ── POST /threads/:poolId/messages ─────────────────────────────────────────────
+// Send a message to a pool's thread.
+// Note: In production this will be replaced/supplemented by WebSocket.
+// This REST endpoint serves as fallback and for testing.
+
+router.post("/:poolId/messages", authenticate, async (req, res) => {
+  const { content } = req.body;
+  if (!content || !content.trim()) {
+    return res.status(400).json({ error: "content is required" });
+  }
+
+  // Verify membership
+  const membership = await prisma.poolMember.findUnique({
+    where: {
+      poolId_userId: { poolId: req.params.poolId, userId: req.userId },
+    },
+  });
+  if (!membership) {
+    return res.status(403).json({ error: "You are not a member of this pool" });
+  }
+
+  const thread = await prisma.thread.findUnique({
+    where: { poolId: req.params.poolId },
+  });
+  if (!thread) return res.status(404).json({ error: "Thread not found" });
+
+  const message = await prisma.message.create({
+    data: {
+      threadId: thread.id,
+      senderId: req.userId,
+      content: content.trim(),
+    },
+    include: { sender: { select: { id: true, name: true } } },
+  });
+
+  return res.status(201).json(message);
+});
+
+module.exports = router;
+
+
+
+________pools.js------backend/src/routes/pools.js--------
+
+const router = require("express").Router();
+const prisma = require("../lib/prisma");
+const { authenticate } = require("../middleware/auth");
+
+// ── HELPERS ────────────────────────────────────────────────────────────────────
+
+/**
+ * Encodes a habit profile into a numeric vector for scoring.
+ * Each field maps to a fixed numeric value.
+ * Weights reflect how much a mismatch on that field should matter.
+ */
+const HABIT_WEIGHTS = {
+  smoking: 0.30,
+  sleepSchedule: 0.20,
+  diet: 0.15,
+  cleanliness: 0.15,
+  guests: 0.10,
+  drinking: 0.05,
+  workType: 0.05,
+};
+
+const FIELD_MAPS = {
+  diet: { veg: 0, eggetarian: 1, "non-veg": 2 },
+  smoking: { no: 0, "okay-with-it": 1, yes: 2 },
+  drinking: { no: 0, socially: 1, yes: 2 },
+  sleepSchedule: { early: 0, flexible: 1, "night-owl": 2 },
+  workType: { office: 0, college: 1, wfh: 2 },
+  cleanliness: { chill: 0, moderate: 1, high: 2 },
+  guests: { never: 0, rarely: 1, frequently: 2 },
+};
+
+function encodeProfile(profile) {
+  const vec = {};
+  for (const field of Object.keys(HABIT_WEIGHTS)) {
+    const map = FIELD_MAPS[field];
+    vec[field] = map[profile[field]] ?? 1; // default to middle value if unknown
+  }
+  return vec;
+}
+
+/**
+ * Computes a 0–100 compatibility score between a user profile and a pool's
+ * aggregate profile. Uses weighted absolute difference — lower difference = higher score.
+ */
+function computeHabitScore(userProfile, poolAggregate) {
+  let score = 0;
+  for (const [field, weight] of Object.entries(HABIT_WEIGHTS)) {
+    const map = FIELD_MAPS[field];
+    const maxVal = Math.max(...Object.values(map));
+    const diff = Math.abs((userProfile[field] ?? 1) - (poolAggregate[field] ?? 1));
+    const fieldScore = 1 - diff / maxVal; // 1 = perfect match, 0 = worst mismatch
+    score += fieldScore * weight;
+  }
+  return Math.round(score * 100);
+}
+
+/**
+ * Computes an aggregate habit vector from all members of a pool.
+ * Returns the mean of each encoded field across all member profiles.
+ */
+async function computePoolAggregate(poolId) {
+  const members = await prisma.poolMember.findMany({
+    where: { poolId },
+    include: { user: { include: { habitProfile: true } } },
+  });
+
+  const profiles = members
+    .map((m) => m.user.habitProfile)
+    .filter(Boolean)
+    .map(encodeProfile);
+
+  if (profiles.length === 0) return null;
+
+  const aggregate = {};
+  for (const field of Object.keys(HABIT_WEIGHTS)) {
+    aggregate[field] =
+      profiles.reduce((sum, p) => sum + (p[field] ?? 1), 0) / profiles.length;
+  }
+  return aggregate;
+}
+
+/**
+ * Computes arrangement score (0–100).
+ * Penalises when actual pool size differs from user's preferred co-renters.
+ */
+function computeArrangementScore(preferredCoRenters, targetSize) {
+  const diff = Math.abs(preferredCoRenters - targetSize);
+  if (diff === 0) return 100;
+  if (diff === 1) return 70;
+  if (diff === 2) return 40;
+  return 10;
+}
+
+// ── GET /pools ─────────────────────────────────────────────────────────────────
+// Returns open pools scored + ranked against the current user's habit profile.
+// Query param: listing_id (optional) → anchored pools only; omit → open pools only
+
+router.get("/", authenticate, async (req, res) => {
+  const { listing_id } = req.query;
+
+  const userProfile = await prisma.habitProfile.findUnique({
+    where: { userId: req.userId },
+  });
+  if (!userProfile) {
+    return res.status(400).json({
+      error: "Complete your habit profile before browsing pools",
+    });
+  }
+
+  const userVec = encodeProfile(userProfile);
+
+  // Fetch pools that are open to new members
+  const pools = await prisma.pool.findMany({
+    where: {
+      status: "active",
+      ...(listing_id ? { listingId: listing_id, type: "anchored" } : { type: "open" }),
+    },
+    include: {
+      members: {
+        include: { user: { select: { id: true, name: true } } },
+      },
+      listing: { select: { id: true, title: true, rent: true, area: true, city: true } },
+      _count: { select: { members: true } },
+    },
+  });
+
+  // Score each pool against the requesting user
+  const scored = await Promise.all(
+    pools.map(async (pool) => {
+      const aggregate = await computePoolAggregate(pool.id);
+      const habitScore = aggregate ? computeHabitScore(userVec, aggregate) : 50;
+
+      const arrangementScore = computeArrangementScore(
+        userProfile.budgetMin, // using budget as proxy; will refine with preferredCoRenters on join
+        pool.targetSize
+      );
+
+      const finalScore = Math.round(habitScore * 0.7 + arrangementScore * 0.3);
+
+      return { ...pool, habitScore, arrangementScore, finalScore };
+    })
+  );
+
+  // Sort descending by finalScore — best match first
+  scored.sort((a, b) => b.finalScore - a.finalScore);
+
+  return res.json(scored);
+});
+
+// ── GET /pools/ml-scores ───────────────────────────────────────────────────────
+// Uses the ML microservice for richer scoring: weighted cosine + k-means clusters.
+// Returns pools with habitScore, arrangementScore, finalScore, and clusterMatch.
+
+router.get("/ml-scores", authenticate, async (req, res) => {
+  const userProfile = await prisma.habitProfile.findUnique({
+    where: { userId: req.userId },
+  });
+  if (!userProfile) {
+    return res.status(400).json({ error: "Complete your habit profile before browsing pools" });
+  }
+
+  const pools = await prisma.pool.findMany({
+    where: { status: "active" },
+    include: {
+      members: {
+        include: { user: { include: { habitProfile: true } } },
+      },
+      listing: { select: { id: true, title: true, rent: true, area: true, city: true } },
+    },
+  });
+
+  // Build aggregate habit profile for each pool
+  const poolsWithAggregates = pools.map((pool) => {
+    const profiles = pool.members
+      .map((m) => m.user?.habitProfile)
+      .filter(Boolean);
+    const aggregate = {};
+    if (profiles.length > 0) {
+      for (const field of ["diet", "smoking", "drinking", "sleepSchedule", "workType", "cleanliness", "guests"]) {
+        // Pick the most common value (mode) for categorical fields
+        const counts = {};
+        profiles.forEach((p) => { counts[p[field]] = (counts[p[field]] || 0) + 1; });
+        aggregate[field] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+      }
+    }
+    return {
+      id: pool.id,
+      targetSize: pool.targetSize,
+      currentSize: pool.members.length,
+      type: pool.type,
+      status: pool.status,
+      preferredArea: pool.preferredArea,
+      budgetPerHead: pool.budgetPerHead,
+      listing: pool.listing,
+      members: pool.members.map((m) => ({ id: m.id, userId: m.userId, user: { id: m.user.id, name: m.user.name } })),
+      aggregate,
+    };
+  });
+
+  try {
+    const mlRes = await fetch(`${process.env.ML_SERVICE_URL}/ml/match-pools`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userProfile: {
+          diet: userProfile.diet,
+          smoking: userProfile.smoking,
+          drinking: userProfile.drinking,
+          sleepSchedule: userProfile.sleepSchedule,
+          workType: userProfile.workType,
+          cleanliness: userProfile.cleanliness,
+          guests: userProfile.guests,
+        },
+        pools: poolsWithAggregates,
+      }),
+    });
+
+    if (!mlRes.ok) {
+      return res.status(502).json({ error: "ML service unavailable" });
+    }
+
+    const { ranked_pools } = await mlRes.json();
+    return res.json(ranked_pools);
+  } catch {
+    return res.status(502).json({ error: "ML service unavailable" });
+  }
+});
+
+// ── GET /pools/compatibility/:poolId ───────────────────────────────────────────
+// Returns a habit-by-habit compatibility breakdown between the user and a pool.
+
+router.get("/compatibility/:poolId", authenticate, async (req, res) => {
+  const userProfile = await prisma.habitProfile.findUnique({
+    where: { userId: req.userId },
+  });
+  if (!userProfile) {
+    return res.status(400).json({ error: "Complete your habit profile first" });
+  }
+
+  const members = await prisma.poolMember.findMany({
+    where: { poolId: req.params.poolId },
+    include: { user: { include: { habitProfile: true } } },
+  });
+
+  const profiles = members.map((m) => m.user?.habitProfile).filter(Boolean);
+  if (profiles.length === 0) {
+    return res.json({ breakdown: [], overallScore: 0 });
+  }
+
+  const fields = ["smoking", "sleepSchedule", "diet", "cleanliness", "guests", "drinking", "workType"];
+  const weights = { smoking: 0.30, sleepSchedule: 0.20, diet: 0.15, cleanliness: 0.15, guests: 0.10, drinking: 0.05, workType: 0.05 };
+  const fieldMaps = {
+    diet: { veg: 0, eggetarian: 1, non_veg: 2 },
+    smoking: { no: 0, okay_with_it: 1, yes: 2 },
+    drinking: { no: 0, socially: 1, yes: 2 },
+    sleepSchedule: { early: 0, flexible: 1, night_owl: 2 },
+    workType: { office: 0, college: 1, wfh: 2 },
+    cleanliness: { chill: 0, moderate: 1, high: 2 },
+    guests: { never: 0, rarely: 1, frequently: 2 },
+  };
+  const labels = {
+    smoking: "Smoking", sleepSchedule: "Sleep Schedule", diet: "Diet",
+    cleanliness: "Cleanliness", guests: "Guests", drinking: "Drinking", workType: "Work Type",
+  };
+
+  let totalScore = 0;
+  const breakdown = fields.map((field) => {
+    const map = fieldMaps[field];
+    const maxVal = Math.max(...Object.values(map));
+    const userVal = map[userProfile[field]] ?? 1;
+
+    // Average pool value
+    const poolAvg = profiles.reduce((sum, p) => sum + (map[p[field]] ?? 1), 0) / profiles.length;
+    const diff = Math.abs(userVal - poolAvg);
+    const matchPct = Math.round((1 - diff / maxVal) * 100);
+    totalScore += matchPct * weights[field];
+
+    // Most common value in pool
+    const counts = {};
+    profiles.forEach((p) => { counts[p[field]] = (counts[p[field]] || 0) + 1; });
+    const poolMode = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+
+    return {
+      field,
+      label: labels[field],
+      weight: weights[field],
+      userValue: userProfile[field],
+      poolValue: poolMode,
+      matchPercent: matchPct,
+      status: matchPct >= 80 ? "great" : matchPct >= 50 ? "okay" : "mismatch",
+    };
+  });
+
+  return res.json({
+    breakdown,
+    overallScore: Math.round(totalScore),
+    userProfile: {
+      diet: userProfile.diet, smoking: userProfile.smoking, drinking: userProfile.drinking,
+      sleepSchedule: userProfile.sleepSchedule, workType: userProfile.workType,
+      cleanliness: userProfile.cleanliness, guests: userProfile.guests,
+    },
+  });
+});
+
+// ── POST /pools ────────────────────────────────────────────────────────────────
+// Create a new pool. listingId is optional — null means open pool.
+
+router.post("/", authenticate, async (req, res) => {
+  const { listingId, targetSize, bhkPref, budgetPerHead, preferredArea, preferredCoRenters, okayRoomShare } =
+    req.body;
+
+  if (!targetSize) {
+    return res.status(400).json({ error: "targetSize is required" });
+  }
+
+  // Anchored pool — validate listing exists
+  if (listingId) {
+    const listing = await prisma.listing.findUnique({ where: { id: listingId } });
+    if (!listing) return res.status(404).json({ error: "Listing not found" });
+    if (listing.status !== "open") {
+      return res.status(400).json({ error: "Listing is not open for pooling" });
+    }
+  }
+
+  // Open pool — require area/budget/bhk preferences
+  if (!listingId && (!bhkPref || !budgetPerHead || !preferredArea)) {
+    return res.status(400).json({
+      error: "Open pools require bhkPref, budgetPerHead, and preferredArea",
+    });
+  }
+
+  // Check user isn't already in an active pool for the same listing
+  if (listingId) {
+    const existingMembership = await prisma.poolMember.findFirst({
+      where: {
+        userId: req.userId,
+        pool: { listingId, status: { in: ["active", "pending_vote"] } },
+      },
+    });
+    if (existingMembership) {
+      return res.status(409).json({ error: "You are already in a pool for this listing" });
+    }
+  }
+
+  const pool = await prisma.pool.create({
+    data: {
+      listingId: listingId ?? null,
+      type: listingId ? "anchored" : "open",
+      targetSize: parseInt(targetSize),
+      currentSize: 1,
+      status: "active",
+      ...(bhkPref && { bhkPref }),
+      ...(budgetPerHead && { budgetPerHead: parseInt(budgetPerHead) }),
+      ...(preferredArea && { preferredArea }),
+      members: {
+        create: {
+          userId: req.userId,
+          preferredCoRenters: parseInt(preferredCoRenters ?? targetSize),
+          okayRoomShare: okayRoomShare ?? false,
+        },
+      },
+      // Auto-create the group thread when pool is created
+      thread: { create: {} },
+    },
+    include: {
+      members: true,
+      thread: true,
+    },
+  });
+
+  return res.status(201).json(pool);
+});
+
+// ── GET /pools/:id ─────────────────────────────────────────────────────────────
+
+router.get("/:id", authenticate, async (req, res) => {
+  const pool = await prisma.pool.findUnique({
+    where: { id: req.params.id },
+    include: {
+      members: {
+        include: { user: { select: { id: true, name: true } } },
+      },
+      listing: true,
+      exitVotes: { orderBy: { expiresAt: "desc" }, take: 1 },
+      thread: { select: { id: true } },
+    },
+  });
+
+  if (!pool) return res.status(404).json({ error: "Pool not found" });
+  return res.json(pool);
+});
+
+// ── POST /pools/:id/join ───────────────────────────────────────────────────────
+
+router.post("/:id/join", authenticate, async (req, res) => {
+  const { preferredCoRenters, okayRoomShare } = req.body;
+
+  const pool = await prisma.pool.findUnique({
+    where: { id: req.params.id },
+    include: { _count: { select: { members: true } } },
+  });
+
+  if (!pool) return res.status(404).json({ error: "Pool not found" });
+  if (pool.status !== "active") {
+    return res.status(400).json({ error: `Pool is not accepting members (status: ${pool.status})` });
+  }
+  if (pool._count.members >= pool.targetSize) {
+    return res.status(400).json({ error: "Pool is already full" });
+  }
+
+  // Check not already a member
+  const existing = await prisma.poolMember.findUnique({
+    where: { poolId_userId: { poolId: req.params.id, userId: req.userId } },
+  });
+  if (existing) return res.status(409).json({ error: "Already a member of this pool" });
+
+  const newCount = pool._count.members + 1;
+
+  const [member] = await prisma.$transaction([
+    prisma.poolMember.create({
+      data: {
+        poolId: req.params.id,
+        userId: req.userId,
+        preferredCoRenters: parseInt(preferredCoRenters ?? pool.targetSize),
+        okayRoomShare: okayRoomShare ?? false,
+      },
+    }),
+    prisma.pool.update({
+      where: { id: req.params.id },
+      data: { currentSize: newCount },
+    }),
+  ]);
+
+  return res.status(201).json({ member, poolFull: newCount >= pool.targetSize });
+});
+
+// ── DELETE /pools/:id/leave ────────────────────────────────────────────────────
+// Member leaves → triggers exit vote for remaining members.
+
+router.delete("/:id/leave", authenticate, async (req, res) => {
+  const pool = await prisma.pool.findUnique({
+    where: { id: req.params.id },
+    include: { members: true },
+  });
+
+  if (!pool) return res.status(404).json({ error: "Pool not found" });
+
+  const isMember = pool.members.some((m) => m.userId === req.userId);
+  if (!isMember) return res.status(403).json({ error: "You are not a member of this pool" });
+
+  const remainingCount = pool.members.length - 1;
+
+  if (remainingCount === 0) {
+    // Last member leaving — just disband
+    await prisma.pool.update({
+      where: { id: req.params.id },
+      data: { status: "disbanded", currentSize: 0 },
+    });
+    await prisma.poolMember.delete({
+      where: { poolId_userId: { poolId: req.params.id, userId: req.userId } },
+    });
+    return res.json({ message: "Pool disbanded — you were the last member" });
+  }
+
+  // Remove the leaving member and create an exit vote
+  const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000); // 48 hours from now
+
+  await prisma.$transaction([
+    prisma.poolMember.delete({
+      where: { poolId_userId: { poolId: req.params.id, userId: req.userId } },
+    }),
+    prisma.pool.update({
+      where: { id: req.params.id },
+      data: { status: "pending_vote", currentSize: remainingCount },
+    }),
+    prisma.poolExitVote.create({
+      data: {
+        poolId: req.params.id,
+        leavingUserId: req.userId,
+        expiresAt,
+      },
+    }),
+  ]);
+
+  return res.json({
+    message: "You have left the pool. Remaining members have been notified to vote.",
+    remainingMembers: remainingCount,
+    voteExpiresAt: expiresAt,
+  });
+});
+
+// ── POST /pools/:id/vote ───────────────────────────────────────────────────────
+// Cast a vote on what to do after a member leaves.
+// Body: { vote: "proceed" | "reopen" | "disband" }
+
+router.post("/:id/vote", authenticate, async (req, res) => {
+  const { vote } = req.body;
+  if (!["proceed", "reopen", "disband"].includes(vote)) {
+    return res.status(400).json({ error: "vote must be one of: proceed, reopen, disband" });
+  }
+
+  const pool = await prisma.pool.findUnique({
+    where: { id: req.params.id },
+    include: { members: true },
+  });
+
+  if (!pool) return res.status(404).json({ error: "Pool not found" });
+  if (pool.status !== "pending_vote") {
+    return res.status(400).json({ error: "No active vote for this pool" });
+  }
+
+  const isMember = pool.members.some((m) => m.userId === req.userId);
+  if (!isMember) return res.status(403).json({ error: "Only pool members can vote" });
+
+  // Get the latest unresolved exit vote
+  const exitVote = await prisma.poolExitVote.findFirst({
+    where: { poolId: req.params.id, outcome: "pending" },
+    orderBy: { expiresAt: "desc" },
+  });
+
+  if (!exitVote) return res.status(404).json({ error: "No pending vote found" });
+  if (new Date() > exitVote.expiresAt) {
+    return res.status(400).json({ error: "Vote has expired — pool will auto-reopen" });
+  }
+
+  // Increment the relevant vote count
+  const voteField = { proceed: "votesProceed", reopen: "votesReopen", disband: "votesDisband" }[vote];
+  const updated = await prisma.poolExitVote.update({
+    where: { id: exitVote.id },
+    data: { [voteField]: { increment: 1 } },
+  });
+
+  const totalMembers = pool.members.length;
+  const majority = Math.floor(totalMembers / 2) + 1;
+
+  // Check if any option has reached majority
+  const winner =
+    updated.votesProceed >= majority
+      ? "proceed"
+      : updated.votesReopen >= majority
+      ? "reopen"
+      : updated.votesDisband >= majority
+      ? "disband"
+      : null;
+
+  if (winner) {
+    const newStatus =
+      winner === "proceed" ? "active" : winner === "reopen" ? "open" : "disbanded";
+
+    await prisma.$transaction([
+      prisma.poolExitVote.update({
+        where: { id: exitVote.id },
+        data: { outcome: winner, resolvedAt: new Date() },
+      }),
+      prisma.pool.update({
+        where: { id: req.params.id },
+        data: { status: newStatus },
+      }),
+    ]);
+
+    return res.json({ message: `Vote resolved: ${winner}`, outcome: winner, newStatus });
+  }
+
+  return res.json({
+    message: "Vote recorded",
+    votes: {
+      proceed: updated.votesProceed,
+      reopen: updated.votesReopen,
+      disband: updated.votesDisband,
+      needed: majority,
+    },
+  });
+});
+
+// ── PATCH /pools/:id/adopt ─────────────────────────────────────────────────────
+// Open pool adopts a specific listing once the group agrees on a flat.
+// Body: { listingId }
+
+router.patch("/:id/adopt", authenticate, async (req, res) => {
+  const { listingId } = req.body;
+  if (!listingId) return res.status(400).json({ error: "listingId is required" });
+
+  const pool = await prisma.pool.findUnique({
+    where: { id: req.params.id },
+    include: { members: true },
+  });
+
+  if (!pool) return res.status(404).json({ error: "Pool not found" });
+  if (pool.type !== "open") {
+    return res.status(400).json({ error: "Only open pools can adopt a listing" });
+  }
+
+  const isMember = pool.members.some((m) => m.userId === req.userId);
+  if (!isMember) return res.status(403).json({ error: "Only pool members can adopt a listing" });
+
+  const listing = await prisma.listing.findUnique({ where: { id: listingId } });
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+  if (listing.status !== "open") {
+    return res.status(400).json({ error: "Listing is not available" });
+  }
+
+  const updated = await prisma.pool.update({
+    where: { id: req.params.id },
+    data: { listingId, type: "anchored" },
+    include: { listing: true },
+  });
+
+  return res.json(updated);
+});
+
+module.exports = router;
+
+
+
+________tags.js------backend/src/routes/tags.js--------
+
+const router = require("express").Router();
+const prisma = require("../lib/prisma");
+const { authenticate } = require("../middleware/auth");
+
+// All tag routes require auth — tags belong to a user
+
+// ── GET /tags ──────────────────────────────────────────────────────────────────
+
+router.get("/", authenticate, async (req, res) => {
+  const tags = await prisma.userTag.findMany({
+    where: { userId: req.userId },
+    orderBy: { tag: "asc" },
+  });
+  return res.json(tags);
+});
+
+// ── POST /tags ─────────────────────────────────────────────────────────────────
+
+router.post("/", authenticate, async (req, res) => {
+  const { tag } = req.body;
+  if (!tag || !tag.trim()) {
+    return res.status(400).json({ error: "tag is required" });
+  }
+
+  const created = await prisma.userTag.create({
+    data: { userId: req.userId, tag: tag.trim() },
+  });
+  return res.status(201).json(created);
+});
+
+// ── DELETE /tags/:id ───────────────────────────────────────────────────────────
+
+router.delete("/:id", authenticate, async (req, res) => {
+  const tag = await prisma.userTag.findUnique({ where: { id: req.params.id } });
+  if (!tag) return res.status(404).json({ error: "Tag not found" });
+  if (tag.userId !== req.userId) return res.status(403).json({ error: "Forbidden" });
+
+  await prisma.userTag.delete({ where: { id: req.params.id } });
+  return res.status(204).send();
+});
+
+module.exports = router;
+
+
+
+________.gitignore------frontend/.gitignore--------
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+
+
+________eslint.config.js------frontend/eslint.config.js--------
+
+import js from '@eslint/js'
+import globals from 'globals'
+import reactHooks from 'eslint-plugin-react-hooks'
+import reactRefresh from 'eslint-plugin-react-refresh'
+import { defineConfig, globalIgnores } from 'eslint/config'
+
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{js,jsx}'],
+    extends: [
+      js.configs.recommended,
+      reactHooks.configs.flat.recommended,
+      reactRefresh.configs.vite,
+    ],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+  },
+])
+
+
+
+________index.html------frontend/index.html--------
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>frontend</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+
+
+
+________vite.config.js------frontend/vite.config.js--------
+
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react()],
+})
+
+
+
+________App.jsx------frontend/src/App.jsx--------
+
+import { Routes, Route } from 'react-router-dom'
+import Navbar from './components/Navbar'
+import Landing from './pages/Landing'
+import Listings from './pages/Listings'
+import ListingDetail from './pages/ListingDetail'
+import Pools from './pages/Pools'
+import PoolDetail from './pages/PoolDetail'
+import Login from './pages/Login'
+import Register from './pages/Register'
+import Profile from './pages/Profile'
+
+export default function App() {
+  return (
+    <>
+      <Navbar />
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/listings" element={<Listings />} />
+        <Route path="/listings/:id" element={<ListingDetail />} />
+        <Route path="/pools" element={<Pools />} />
+        <Route path="/pools/:id" element={<PoolDetail />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/profile" element={<Profile />} />
+      </Routes>
+    </>
+  )
+}
+
+
+________index.css------frontend/src/index.css--------
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --sage-900: #1A3009;
+  --sage-800: #2D5016;
+  --sage-600: #4A7C2F;
+  --sage-400: #7FB069;
+  --sage-100: #EAF3DE;
+  --sage-50:  #F4FAF0;
+
+  --warm-white: #F7F6F2;
+  --surface:    #FFFFFF;
+  --text-primary:   #1A1A1A;
+  --text-secondary: #6B6B6B;
+  --text-hint:      #9E9E9E;
+
+  --red-bg:   #FCEBEB;
+  --red-text: #791F1F;
+  --red-border: #F09595;
+
+  --amber-bg:   #FAEEDA;
+  --amber-text: #633806;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --shadow-card: 0 1px 4px rgba(0,0,0,0.06);
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--warm-white);
+  color: var(--text-primary);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; text-decoration: none; }
+button { cursor: pointer; font-family: inherit; }
+input, select, textarea { font-family: inherit; }
+
+/* Utility classes */
+.btn-primary {
+  padding: 10px 20px;
+  background: var(--sage-800);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 0.15s;
+}
+.btn-primary:hover { background: var(--sage-900); }
+
+.btn-secondary {
+  padding: 10px 20px;
+  background: var(--sage-100);
+  color: var(--sage-800);
+  border: 1px solid var(--sage-400);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 0.15s;
+}
+.btn-secondary:hover { background: var(--sage-50); }
+
+.btn-ghost {
+  padding: 10px 20px;
+  background: transparent;
+  color: var(--text-primary);
+  border: 0.5px solid #ccc;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  transition: background 0.15s;
+}
+.btn-ghost:hover { background: var(--warm-white); }
+
+.card {
+  background: var(--surface);
+  border: 0.5px solid #E0DED8;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.badge-match {
+  display: inline-block;
+  padding: 3px 10px;
+  background: var(--sage-100);
+  color: var(--sage-800);
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.badge-suspicious {
+  display: inline-block;
+  padding: 3px 10px;
+  background: var(--red-bg);
+  color: var(--red-text);
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.badge-neutral {
+  display: inline-block;
+  padding: 3px 10px;
+  background: var(--warm-white);
+  color: var(--text-secondary);
+  border: 0.5px solid #ddd;
+  border-radius: 20px;
+  font-size: 11px;
+}
+
+.icon-box {
+  width: 48px;
+  height: 48px;
+  background: var(--sage-100);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.input {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #ddd;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  background: var(--surface);
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 0.15s;
+}
+.input:focus { border-color: var(--sage-400); }
+
+.error-banner {
+  padding: 10px 14px;
+  background: var(--red-bg);
+  color: var(--red-text);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.page-container {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.section-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--sage-600);
+}
+
+
+________main.jsx------frontend/src/main.jsx--------
+
+import React from 'react'
+import ReactDOM from 'react-dom/client'
+import { BrowserRouter } from 'react-router-dom'
+import App from './App'
+import { AuthProvider } from './context/AuthContext'
+import './index.css'
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </BrowserRouter>
+  </React.StrictMode>
+)
+
+
+________client.js------frontend/src/api/client.js--------
+
+import axios from 'axios'
+
+const api = axios.create({
+  baseURL: 'http://localhost:5000/api/v1',
+})
+
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token')
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+
+export default api
+
+
+________Navbar.jsx------frontend/src/components/Navbar.jsx--------
+
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+
+export default function Navbar() {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  const handleLogout = () => {
+    logout()
+    navigate('/')
+  }
+
+  return (
+    <nav style={{
+      background: '#fff',
+      borderBottom: '0.5px solid #E0DED8',
+      position: 'sticky',
+      top: 0,
+      zIndex: 100,
+    }}>
+      <div className="page-container" style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        height: '60px',
+      }}>
+        <Link to="/" style={{
+          fontSize: '20px',
+          fontWeight: '600',
+          color: 'var(--sage-800)',
+          letterSpacing: '-0.3px',
+        }}>
+          NestMate
+        </Link>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '28px' }}>
+          <Link to="/listings" style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
+            Browse
+          </Link>
+          <Link to="/pools" style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
+            Pools
+          </Link>
+          {user && (
+            <Link to="/profile" style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
+              Profile
+            </Link>
+          )}
+          {user ? (
+            <button className="btn-ghost" style={{ padding: '7px 16px', fontSize: '13px' }} onClick={handleLogout}>
+              Log out
+            </button>
+          ) : (
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <Link to="/login">
+                <button className="btn-ghost" style={{ padding: '7px 16px', fontSize: '13px' }}>
+                  Log in
+                </button>
+              </Link>
+              <Link to="/register">
+                <button className="btn-primary" style={{ padding: '7px 16px', fontSize: '13px' }}>
+                  Sign up
+                </button>
+              </Link>
+            </div>
+          )}
+        </div>
+      </div>
+    </nav>
+  )
+}
+
+
+________AuthContext.jsx------frontend/src/context/AuthContext.jsx--------
+
+import { createContext, useContext, useState, useEffect } from 'react'
+
+const AuthContext = createContext(null)
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null)
+  const [token, setToken] = useState(localStorage.getItem('token'))
+
+  const login = (userData, jwt) => {
+    setUser(userData)
+    setToken(jwt)
+    localStorage.setItem('token', jwt)
+  }
+
+  const logout = () => {
+    setUser(null)
+    setToken(null)
+    localStorage.removeItem('token')
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, token, login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  )
+}
+
+export function useAuth() {
+  return useContext(AuthContext)
+}
+
+
+________Landing.jsx------frontend/src/pages/Landing.jsx--------
+
+import { useNavigate } from 'react-router-dom'
+import Navbar from '../components/Navbar'
+
+const icons = {
+  search: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+      <circle cx="11" cy="11" r="7" stroke="#4A7C2F" strokeWidth="1.5"/>
+      <path d="M16.5 16.5L21 21" stroke="#4A7C2F" strokeWidth="1.5" strokeLinecap="round"/>
+    </svg>
+  ),
+  people: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+      <circle cx="9" cy="7" r="3.5" stroke="#4A7C2F" strokeWidth="1.5"/>
+      <circle cx="17" cy="7" r="3.5" stroke="#4A7C2F" strokeWidth="1.5"/>
+      <path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6" stroke="#4A7C2F" strokeWidth="1.5" strokeLinecap="round"/>
+      <path d="M17 14c2.5 0 5 1.5 5 4.5" stroke="#4A7C2F" strokeWidth="1.5" strokeLinecap="round"/>
+    </svg>
+  ),
+  home: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+      <path d="M3 11.5L12 4L21 11.5" stroke="#4A7C2F" strokeWidth="1.5" strokeLinecap="round"/>
+      <rect x="5" y="11" width="14" height="10" rx="1.5" stroke="#4A7C2F" strokeWidth="1.5"/>
+      <rect x="10" y="15" width="4" height="6" rx="0.5" stroke="#4A7C2F" strokeWidth="1.2"/>
+    </svg>
+  ),
+  shield: (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+      <path d="M12 3L4 6.5V12c0 4 3.5 7.5 8 9 4.5-1.5 8-5 8-9V6.5L12 3Z" stroke="#4A7C2F" strokeWidth="1.5" strokeLinejoin="round"/>
+      <path d="M8.5 12l2.5 2.5L15.5 9" stroke="#4A7C2F" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+  ),
+}
+
+function HowItWorksCard({ icon, step, title, desc }) {
+  return (
+    <div style={{
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '14px',
+      padding: '24px',
+      background: '#fff',
+      border: '0.5px solid #E0DED8',
+      borderRadius: '16px',
+      flex: 1,
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="icon-box">{icon}</div>
+        <span style={{ fontSize: '11px', fontWeight: '500', color: 'var(--sage-600)', letterSpacing: '0.6px', textTransform: 'uppercase' }}>Step {step}</span>
+      </div>
+      <div>
+        <p style={{ fontSize: '16px', fontWeight: '500', color: 'var(--text-primary)', marginBottom: '6px' }}>{title}</p>
+        <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: '1.6' }}>{desc}</p>
+      </div>
+    </div>
+  )
+}
+
+export default function Landing() {
+  const navigate = useNavigate()
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--warm-white)' }}>
+
+      {/* Hero */}
+      <div style={{
+        background: 'linear-gradient(160deg, #EAF3DE 0%, #F7F6F2 60%)',
+        padding: '80px 0 72px',
+        borderBottom: '0.5px solid #E0DED8',
+      }}>
+        <div className="page-container">
+          <div style={{ maxWidth: '600px' }}>
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: '#fff',
+              border: '0.5px solid #c8e6b4',
+              borderRadius: '20px',
+              padding: '4px 12px',
+              marginBottom: '24px',
+            }}>
+              <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--sage-400)' }}/>
+              <span style={{ fontSize: '12px', color: 'var(--sage-600)', fontWeight: '500' }}>Now live in India</span>
+            </div>
+
+            <h1 style={{
+              fontSize: '48px',
+              fontWeight: '600',
+              color: 'var(--text-primary)',
+              lineHeight: '1.15',
+              letterSpacing: '-1px',
+              marginBottom: '20px',
+            }}>
+              Find your people,{' '}
+              <em style={{ color: 'var(--sage-600)', fontStyle: 'italic' }}>then</em>
+              {' '}find your place.
+            </h1>
+
+            <p style={{
+              fontSize: '17px',
+              color: 'var(--text-secondary)',
+              lineHeight: '1.7',
+              marginBottom: '36px',
+              maxWidth: '480px',
+            }}>
+              No more Facebook group nightmares. No more moving in with a stranger who turns out to be a 3am blender person. NestMate matches you with compatible flatmates first.
+            </p>
+
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+              <button className="btn-primary" style={{ padding: '13px 28px', fontSize: '15px' }}
+                onClick={() => navigate('/pools')}>
+                Find my flatmates
+              </button>
+              <button className="btn-ghost" style={{ padding: '13px 28px', fontSize: '15px' }}
+                onClick={() => navigate('/listings')}>
+                Browse listings
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Search bar */}
+      <div style={{ background: '#fff', borderBottom: '0.5px solid #E0DED8', padding: '20px 0' }}>
+        <div className="page-container">
+          <div style={{
+            display: 'flex',
+            gap: '10px',
+            alignItems: 'center',
+            background: 'var(--warm-white)',
+            border: '1px solid #E0DED8',
+            borderRadius: '12px',
+            padding: '10px 16px',
+          }}>
+            {icons.search}
+            <input
+              placeholder="Search by city, area or locality..."
+              style={{
+                flex: 1,
+                border: 'none',
+                background: 'transparent',
+                fontSize: '15px',
+                color: 'var(--text-primary)',
+                outline: 'none',
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.value.trim()) {
+                  navigate(`/listings?city=${encodeURIComponent(e.target.value.trim())}`)
+                }
+              }}
+            />
+            <button className="btn-primary" style={{ padding: '8px 20px', fontSize: '13px' }}
+              onClick={(e) => {
+                const input = e.currentTarget.previousSibling
+                if (input.value.trim()) navigate(`/listings?city=${encodeURIComponent(input.value.trim())}`)
+              }}>
+              Search
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* How it works */}
+      <div style={{ padding: '72px 0' }}>
+        <div className="page-container">
+          <p className="section-label" style={{ marginBottom: '8px' }}>How it works</p>
+          <h2 style={{ fontSize: '28px', fontWeight: '500', color: 'var(--text-primary)', marginBottom: '36px', letterSpacing: '-0.5px' }}>
+            Three steps to a home you actually love
+          </h2>
+
+          <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+            <HowItWorksCard
+              icon={icons.people}
+              step="1"
+              title="Tell us how you live"
+              desc="Fill in your habit profile — diet, sleep schedule, cleanliness, guests. Takes two minutes."
+            />
+            <HowItWorksCard
+              icon={icons.search}
+              step="2"
+              title="Get matched with flatmates"
+              desc="Enter a pool and our matching engine finds people who actually vibe with your lifestyle."
+            />
+            <HowItWorksCard
+              icon={icons.home}
+              step="3"
+              title="Find a place together"
+              desc="Browse listings as a group, pick one you all love, and move in without the drama."
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Trust strip */}
+      <div style={{ background: '#fff', borderTop: '0.5px solid #E0DED8', borderBottom: '0.5px solid #E0DED8', padding: '32px 0' }}>
+        <div className="page-container">
+          <div style={{ display: 'flex', gap: '48px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div className="icon-box">{icons.shield}</div>
+              <div>
+                <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-primary)' }}>ML-powered fraud detection</p>
+                <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Suspicious listings are flagged automatically</p>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div className="icon-box">{icons.people}</div>
+              <div>
+                <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-primary)' }}>Habit-based compatibility</p>
+                <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Matched on how you actually live, not just budget</p>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div className="icon-box">{icons.home}</div>
+              <div>
+                <p style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-primary)' }}>Real listings only</p>
+                <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Verified by our detection model before going live</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div style={{ padding: '32px 0', textAlign: 'center' }}>
+        <p style={{ fontSize: '13px', color: 'var(--text-hint)' }}>© 2026 NestMate · Built with care for Indian renters</p>
+      </div>
+
+    </div>
+  )
+}
+
+
+________ListingDetail.jsx------frontend/src/pages/ListingDetail.jsx--------
+
+import { useState, useEffect } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import api from '../api/client'
+
+export default function ListingDetail() {
+  const { id } = useParams()
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [listing, setListing] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' })
+  const [reviewMsg, setReviewMsg] = useState(null)
+
+  useEffect(() => {
+    api.get(`/listings/${id}`).then(r => setListing(r.data)).catch(() => navigate('/listings')).finally(() => setLoading(false))
+  }, [id])
+
+  const handleSave = async () => {
+    try { await api.post(`/listings/${id}/save`); alert('Listing saved!') }
+    catch { alert('Already saved or not logged in') }
+  }
+
+  const handleReview = async (e) => {
+    e.preventDefault()
+    try {
+      const res = await api.post(`/listings/${id}/reviews`, reviewForm)
+      setListing(prev => ({ ...prev, reviews: [res.data, ...prev.reviews] }))
+      setReviewForm({ rating: 5, comment: '' })
+      setReviewMsg(null)
+    } catch (err) { setReviewMsg(err.response?.data?.error || 'Failed to submit review') }
+  }
+
+  const bhkLabel = { one_bhk: '1 BHK', two_bhk: '2 BHK', three_bhk: '3 BHK', room: 'Room' }
+
+  if (loading) return <div className="page-container" style={{ padding: '48px 0', textAlign: 'center', color: 'var(--text-hint)' }}>Loading...</div>
+  if (!listing) return null
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--warm-white)' }}>
+      <div className="page-container" style={{ paddingTop: '32px', paddingBottom: '48px', maxWidth: '800px' }}>
+
+        {listing.isFlagged && (
+          <div style={{ padding: '12px 16px', background: 'var(--red-bg)', border: '1px solid var(--red-border)',
+            borderRadius: 'var(--radius-sm)', marginBottom: '20px', fontSize: '13px', color: 'var(--red-text)' }}>
+            ⚠ This listing has been flagged by our fraud detection system (score: {listing.fraudScore?.toFixed(2)}). Proceed with caution.
+          </div>
+        )}
+
+        {/* ML Trust Analysis */}
+        {listing.fraudScore != null && (
+          <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M12 3L4 6.5V12c0 4 3.5 7.5 8 9 4.5-1.5 8-5 8-9V6.5L12 3Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
+                <path d="M8.5 12l2.5 2.5L15.5 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+              <h3 style={{ fontSize: '14px', fontWeight: '500' }}>ML Trust Analysis</h3>
+              <span style={{ fontSize: '11px', color: 'var(--text-hint)', marginLeft: 'auto' }}>Powered by Isolation Forest</span>
+            </div>
+            {(() => {
+              const pct = Math.round(listing.fraudScore * 100)
+              const trustPct = 100 - pct
+              const color = pct <= 20 ? 'var(--sage-600)' : pct <= 50 ? '#b8860b' : 'var(--red-text)'
+              const bg = pct <= 20 ? 'var(--sage-100)' : pct <= 50 ? 'var(--amber-bg)' : 'var(--red-bg)'
+              const label = pct <= 20 ? 'High Trust' : pct <= 50 ? 'Moderate Risk' : 'High Risk'
+              return (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '22px', fontWeight: '600', color }}>{trustPct}% Trust Score</span>
+                    <span style={{ fontSize: '12px', fontWeight: '500', color, background: bg, padding: '4px 10px', borderRadius: '12px' }}>{label}</span>
+                  </div>
+                  <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: '#eee', overflow: 'hidden', marginBottom: '12px' }}>
+                    <div style={{ width: `${trustPct}%`, height: '100%', borderRadius: '4px', background: color, transition: 'width 0.5s' }} />
+                  </div>
+                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                    <span>Fraud Score: <strong>{listing.fraudScore.toFixed(4)}</strong></span>
+                    <span>Threshold: <strong>0.50</strong></span>
+                    <span>Status: <strong>{listing.isFlagged ? 'Flagged' : 'Passed'}</strong></span>
+                  </div>
+                </div>
+              )
+            })()}
+          </div>
+        )}
+
+        <div className="card" style={{ padding: '28px', marginBottom: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <h1 style={{ fontSize: '24px', fontWeight: '600', marginBottom: '6px' }}>{listing.title}</h1>
+              <p style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>{listing.area}, {listing.city}</p>
+            </div>
+            <span style={{ fontSize: '28px', fontWeight: '700', color: 'var(--sage-800)' }}>
+              ₹{listing.rent.toLocaleString()}<span style={{ fontSize: '14px', fontWeight: '400', color: 'var(--text-hint)' }}>/mo</span>
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', margin: '16px 0', flexWrap: 'wrap' }}>
+            <span className="badge-neutral">{bhkLabel[listing.bhkType]}</span>
+            <span className="badge-neutral">Max {listing.maxOccupants} people</span>
+            <span className="badge-neutral">{listing.status}</span>
+            {listing._count?.savedBy > 0 && <span className="badge-match">{listing._count.savedBy} saved</span>}
+          </div>
+
+          <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: '1.7', marginBottom: '20px' }}>
+            {listing.description}
+          </p>
+
+          <div style={{ fontSize: '13px', color: 'var(--text-hint)', marginBottom: '16px' }}>
+            Listed by <strong style={{ color: 'var(--text-primary)' }}>{listing.owner?.name}</strong> · {new Date(listing.createdAt).toLocaleDateString()}
+          </div>
+
+          {user && (
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button className="btn-primary" onClick={handleSave}>Save listing</button>
+              <button className="btn-secondary" onClick={() => navigate('/pools')}>Find flatmates for this</button>
+            </div>
+          )}
+        </div>
+
+        {/* Reviews */}
+        <div className="card" style={{ padding: '28px' }}>
+          <h2 style={{ fontSize: '18px', fontWeight: '500', marginBottom: '20px' }}>
+            Reviews ({listing.reviews?.length || 0})
+          </h2>
+
+          {user && (
+            <form onSubmit={handleReview} style={{ marginBottom: '24px', paddingBottom: '24px', borderBottom: '0.5px solid #eee' }}>
+              <div style={{ display: 'flex', gap: '10px', marginBottom: '10px', alignItems: 'center' }}>
+                <label style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Rating:</label>
+                <select className="input" value={reviewForm.rating} onChange={e => setReviewForm({ ...reviewForm, rating: parseInt(e.target.value) })}
+                  style={{ width: '70px' }}>
+                  {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{n}★</option>)}
+                </select>
+              </div>
+              <textarea className="input" placeholder="Write a review..." value={reviewForm.comment}
+                onChange={e => setReviewForm({ ...reviewForm, comment: e.target.value })}
+                style={{ minHeight: '80px', resize: 'vertical', marginBottom: '10px' }} />
+              {reviewMsg && <p style={{ fontSize: '13px', color: 'var(--red-text)', marginBottom: '8px' }}>{reviewMsg}</p>}
+              <button className="btn-primary" type="submit">Submit Review</button>
+            </form>
+          )}
+
+          {listing.reviews?.length === 0 ? (
+            <p style={{ color: 'var(--text-hint)', fontSize: '14px' }}>No reviews yet.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {listing.reviews.map(r => (
+                <div key={r.id} style={{ paddingBottom: '16px', borderBottom: '0.5px solid #f0f0f0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <strong style={{ fontSize: '14px' }}>{r.reviewer?.name}</strong>
+                    <span style={{ fontSize: '13px', color: 'var(--sage-600)' }}>{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</span>
+                  </div>
+                  {r.comment && <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: '1.6' }}>{r.comment}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+
+________Listings.jsx------frontend/src/pages/Listings.jsx--------
+
+import { useState, useEffect } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import api from '../api/client'
+
+export default function Listings() {
+  const [listings, setListings] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [searchParams] = useSearchParams()
+  const [filters, setFilters] = useState({
+    city: searchParams.get('city') || '',
+    budget_min: '',
+    budget_max: '',
+    bhk_type: '',
+  })
+
+  const fetchListings = async (params = {}) => {
+    setLoading(true)
+    try {
+      const query = new URLSearchParams()
+      Object.entries(params).forEach(([k, v]) => { if (v) query.set(k, v) })
+      const res = await api.get(`/listings?${query}`)
+      setListings(res.data)
+    } catch (err) {
+      console.error('Failed to fetch listings', err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { fetchListings(filters) }, [])
+
+  const handleSearch = (e) => {
+    e.preventDefault()
+    fetchListings(filters)
+  }
+
+  const bhkLabel = { one_bhk: '1 BHK', two_bhk: '2 BHK', three_bhk: '3 BHK', room: 'Room' }
+
+  const FraudMeter = ({ score }) => {
+    const pct = Math.round(score * 100)
+    const color = pct <= 20 ? 'var(--sage-600)' : pct <= 50 ? 'var(--amber-text)' : 'var(--red-text)'
+    const bg = pct <= 20 ? 'var(--sage-100)' : pct <= 50 ? 'var(--amber-bg)' : 'var(--red-bg)'
+    const label = pct <= 20 ? 'Trusted' : pct <= 50 ? 'Moderate' : 'Risky'
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ width: '40px', height: '6px', borderRadius: '3px', background: '#eee', overflow: 'hidden' }}>
+          <div style={{ width: `${pct}%`, height: '100%', borderRadius: '3px', background: color, transition: 'width 0.3s' }} />
+        </div>
+        <span style={{ fontSize: '10px', fontWeight: '500', color, background: bg, padding: '2px 6px', borderRadius: '4px' }}>
+          {label}
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--warm-white)' }}>
+      <div className="page-container" style={{ paddingTop: '32px', paddingBottom: '48px' }}>
+        <h1 style={{ fontSize: '28px', fontWeight: '600', marginBottom: '24px' }}>Browse Listings</h1>
+
+        {/* Filters */}
+        <form onSubmit={handleSearch} style={{
+          display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '28px',
+          padding: '16px', background: '#fff', borderRadius: 'var(--radius-md)',
+          border: '0.5px solid #E0DED8',
+        }}>
+          <input className="input" placeholder="City" value={filters.city}
+            onChange={e => setFilters({ ...filters, city: e.target.value })}
+            style={{ flex: '1 1 160px' }} />
+          <input className="input" placeholder="Min ₹" type="number" value={filters.budget_min}
+            onChange={e => setFilters({ ...filters, budget_min: e.target.value })}
+            style={{ flex: '0 1 100px' }} />
+          <input className="input" placeholder="Max ₹" type="number" value={filters.budget_max}
+            onChange={e => setFilters({ ...filters, budget_max: e.target.value })}
+            style={{ flex: '0 1 100px' }} />
+          <select className="input" value={filters.bhk_type}
+            onChange={e => setFilters({ ...filters, bhk_type: e.target.value })}
+            style={{ flex: '0 1 120px' }}>
+            <option value="">All types</option>
+            <option value="room">Room</option>
+            <option value="one_bhk">1 BHK</option>
+            <option value="two_bhk">2 BHK</option>
+            <option value="three_bhk">3 BHK</option>
+          </select>
+          <button className="btn-primary" type="submit">Search</button>
+        </form>
+
+        {loading ? (
+          <p style={{ color: 'var(--text-hint)', textAlign: 'center', padding: '48px 0' }}>Loading listings...</p>
+        ) : listings.length === 0 ? (
+          <p style={{ color: 'var(--text-hint)', textAlign: 'center', padding: '48px 0' }}>No listings found. Try different filters.</p>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
+            {listings.map(listing => (
+              <Link to={`/listings/${listing.id}`} key={listing.id} style={{ textDecoration: 'none' }}>
+                <div className="card" style={{ padding: '20px', transition: 'box-shadow 0.15s' }}
+                  onMouseEnter={e => e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,0,0,0.1)'}
+                  onMouseLeave={e => e.currentTarget.style.boxShadow = 'var(--shadow-card)'}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
+                    <div>
+                      <h3 style={{ fontSize: '16px', fontWeight: '500', marginBottom: '4px', color: 'var(--text-primary)' }}>
+                        {listing.title}
+                      </h3>
+                      <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                        {listing.area}, {listing.city}
+                      </p>
+                    </div>
+                    {listing.isFlagged ? (
+                      <span className="badge-suspicious">⚠ Flagged</span>
+                    ) : listing.fraudScore != null ? (
+                      <FraudMeter score={listing.fraudScore} />
+                    ) : null}
+                  </div>
+
+                  <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '16px',
+                    display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                    {listing.description}
+                  </p>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '20px', fontWeight: '600', color: 'var(--sage-800)' }}>
+                      ₹{listing.rent.toLocaleString()}<span style={{ fontSize: '13px', fontWeight: '400', color: 'var(--text-hint)' }}>/mo</span>
+                    </span>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <span className="badge-neutral">{bhkLabel[listing.bhkType] || listing.bhkType}</span>
+                      <span className="badge-neutral">{listing.maxOccupants} pax</span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px', paddingTop: '12px', borderTop: '0.5px solid #eee', fontSize: '12px', color: 'var(--text-hint)' }}>
+                    <span>By {listing.owner?.name}</span>
+                    <span>{listing._count?.reviews || 0} reviews · {listing._count?.savedBy || 0} saved</span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+
+________Login.jsx------frontend/src/pages/Login.jsx--------
+
+import { useState } from 'react'
+import { useNavigate, Link } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import api from '../api/client'
+
+export default function Login() {
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const [form, setForm] = useState({ email: '', password: '' })
+  const [error, setError] = useState(null)
+  const [loading, setLoading] = useState(false)
+
+  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value })
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const res = await api.post('/auth/login', form)
+      login(res.data.user, res.data.token)
+      navigate('/')
+    } catch (err) {
+      setError(err.response?.data?.error ?? 'Login failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div style={styles.page}>
+      <div style={styles.card}>
+        <h1 style={styles.logo}>NestMate</h1>
+        <h2 style={styles.title}>Welcome back</h2>
+
+        {error && <div style={styles.error}>{error}</div>}
+
+        <form onSubmit={handleSubmit} style={styles.form}>
+          <label style={styles.label}>Email</label>
+          <input
+            style={styles.input}
+            type="email"
+            name="email"
+            value={form.email}
+            onChange={handleChange}
+            placeholder="you@example.com"
+            required
+          />
+
+          <label style={styles.label}>Password</label>
+          <input
+            style={styles.input}
+            type="password"
+            name="password"
+            value={form.password}
+            onChange={handleChange}
+            placeholder="••••••••"
+            required
+          />
+
+          <button style={styles.button} type="submit" disabled={loading}>
+            {loading ? 'Logging in...' : 'Log in'}
+          </button>
+        </form>
+
+        <p style={styles.footer}>
+          Don't have an account? <Link to="/register" style={styles.link}>Sign up</Link>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+const styles = {
+  page: {
+    minHeight: '100vh',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f5f5f0',
+    fontFamily: 'system-ui, sans-serif',
+  },
+  card: {
+    background: '#fff',
+    borderRadius: '16px',
+    padding: '40px',
+    width: '100%',
+    maxWidth: '400px',
+    boxShadow: '0 4px 24px rgba(0,0,0,0.08)',
+  },
+  logo: {
+    fontSize: '28px',
+    fontWeight: '700',
+    color: '#1a1a2e',
+    margin: '0 0 4px',
+  },
+  title: {
+    fontSize: '16px',
+    fontWeight: '400',
+    color: '#666',
+    margin: '0 0 28px',
+  },
+  form: { display: 'flex', flexDirection: 'column', gap: '8px' },
+  label: { fontSize: '13px', fontWeight: '500', color: '#333' },
+  input: {
+    padding: '10px 14px',
+    borderRadius: '8px',
+    border: '1px solid #ddd',
+    fontSize: '14px',
+    marginBottom: '8px',
+    outline: 'none',
+  },
+  button: {
+    marginTop: '8px',
+    padding: '12px',
+    backgroundColor: '#1a1a2e',
+    color: '#fff',
+    border: 'none',
+    borderRadius: '8px',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'pointer',
+  },
+  error: {
+    backgroundColor: '#fff0f0',
+    color: '#c0392b',
+    padding: '10px 14px',
+    borderRadius: '8px',
+    fontSize: '13px',
+    marginBottom: '16px',
+  },
+  footer: { textAlign: 'center', fontSize: '13px', color: '#666', marginTop: '20px' },
+  link: { color: '#1a1a2e', fontWeight: '600' },
+}
+
+
+________PoolDetail.jsx------frontend/src/pages/PoolDetail.jsx--------
+
+import { useState, useEffect } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import api from '../api/client'
+
+export default function PoolDetail() {
+  const { id } = useParams()
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [pool, setPool] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [msgInput, setMsgInput] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [compatibility, setCompatibility] = useState(null)
+
+  const isMember = pool?.members?.some(m => m.userId === user?.id)
+
+  useEffect(() => {
+    if (!user) { navigate('/login'); return }
+    Promise.all([
+      api.get(`/pools/${id}`).then(r => setPool(r.data)),
+      api.get(`/threads/${id}/messages`).then(r => setMessages(r.data.messages || [])).catch(() => {}),
+      api.get(`/pools/compatibility/${id}`).then(r => setCompatibility(r.data)).catch(() => {}),
+    ]).finally(() => setLoading(false))
+  }, [id, user])
+
+  const handleJoin = async () => {
+    try {
+      await api.post(`/pools/${id}/join`, { preferredCoRenters: pool.targetSize })
+      const res = await api.get(`/pools/${id}`)
+      setPool(res.data)
+    } catch (err) { alert(err.response?.data?.error || 'Failed to join') }
+  }
+
+  const handleLeave = async () => {
+    if (!confirm('Leave this pool?')) return
+    try {
+      await api.delete(`/pools/${id}/leave`)
+      navigate('/pools')
+    } catch (err) { alert(err.response?.data?.error || 'Failed to leave') }
+  }
+
+  const handleSend = async (e) => {
+    e.preventDefault()
+    if (!msgInput.trim()) return
+    try {
+      const res = await api.post(`/threads/${id}/messages`, { content: msgInput })
+      setMessages(prev => [...prev, res.data])
+      setMsgInput('')
+    } catch (err) { alert(err.response?.data?.error || 'Failed to send') }
+  }
+
+  const handleVote = async (vote) => {
+    try {
+      const res = await api.post(`/pools/${id}/vote`, { vote })
+      alert(res.data.message)
+      const updated = await api.get(`/pools/${id}`)
+      setPool(updated.data)
+    } catch (err) { alert(err.response?.data?.error || 'Vote failed') }
+  }
+
+  if (loading) return <div className="page-container" style={{ padding: '48px 0', textAlign: 'center', color: 'var(--text-hint)' }}>Loading...</div>
+  if (!pool) return null
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--warm-white)' }}>
+      <div className="page-container" style={{ paddingTop: '32px', paddingBottom: '48px', maxWidth: '800px' }}>
+
+        {/* Pool info */}
+        <div className="card" style={{ padding: '24px', marginBottom: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <h1 style={{ fontSize: '22px', fontWeight: '600', marginBottom: '6px' }}>
+                {pool.listing ? pool.listing.title : `Open Pool — ${pool.preferredArea || 'Any area'}`}
+              </h1>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                {pool.type} pool · {pool.status} · {pool.currentSize}/{pool.targetSize} members
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {!isMember && pool.status === 'active' && pool.currentSize < pool.targetSize && (
+                <button className="btn-primary" onClick={handleJoin}>Join Pool</button>
+              )}
+              {isMember && <button className="btn-ghost" onClick={handleLeave} style={{ color: 'var(--red-text)' }}>Leave</button>}
+            </div>
+          </div>
+
+          {pool.listing && (
+            <div style={{ marginTop: '16px', padding: '12px', background: 'var(--sage-50)', borderRadius: 'var(--radius-sm)', fontSize: '13px' }}>
+              <strong>Listing:</strong> {pool.listing.title} — ₹{pool.listing.rent?.toLocaleString()}/mo · {pool.listing.area}, {pool.listing.city}
+            </div>
+          )}
+
+          <div style={{ marginTop: '16px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '8px' }}>Members</h3>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {pool.members?.map(m => (
+                <span key={m.id} className="badge-match" style={{ fontSize: '13px', padding: '5px 12px' }}>
+                  {m.user?.name}
+                </span>
+              ))}
+              {Array.from({ length: pool.targetSize - pool.currentSize }).map((_, i) => (
+                <span key={`empty-${i}`} className="badge-neutral" style={{ fontSize: '13px', padding: '5px 12px' }}>
+                  Open spot
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Voting */}
+        {pool.status === 'pending_vote' && isMember && (
+          <div className="card" style={{ padding: '20px', marginBottom: '16px', background: 'var(--amber-bg)' }}>
+            <h3 style={{ fontSize: '15px', fontWeight: '500', marginBottom: '8px' }}>A member left — vote on what to do</h3>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button className="btn-primary" onClick={() => handleVote('proceed')}>Continue as-is</button>
+              <button className="btn-secondary" onClick={() => handleVote('reopen')}>Reopen pool</button>
+              <button className="btn-ghost" onClick={() => handleVote('disband')} style={{ color: 'var(--red-text)' }}>Disband</button>
+            </div>
+          </div>
+        )}
+
+        {/* ML Compatibility Breakdown */}
+        {compatibility && compatibility.breakdown?.length > 0 && (
+          <div className="card" style={{ padding: '24px', marginBottom: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '18px' }}>
+              <span style={{ fontSize: '18px' }}>🧠</span>
+              <h3 style={{ fontSize: '16px', fontWeight: '500' }}>Compatibility Breakdown</h3>
+              <span style={{ marginLeft: 'auto', fontSize: '20px', fontWeight: '600',
+                color: compatibility.overallScore >= 70 ? 'var(--sage-600)' : compatibility.overallScore >= 40 ? '#b8860b' : 'var(--red-text)' }}>
+                {compatibility.overallScore}%
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {compatibility.breakdown.map(item => {
+                const barColor = item.status === 'great' ? 'var(--sage-600)' : item.status === 'okay' ? '#b8860b' : '#c0392b'
+                const statusEmoji = item.status === 'great' ? '✓' : item.status === 'okay' ? '~' : '✗'
+                const statusBg = item.status === 'great' ? '#E8F5E9' : item.status === 'okay' ? 'var(--amber-bg)' : 'var(--red-bg)'
+                return (
+                  <div key={item.field}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontSize: '14px', fontWeight: '500', minWidth: '110px' }}>{item.label}</span>
+                        <span style={{ fontSize: '11px', color: 'var(--text-hint)' }}>
+                          You: <strong>{item.userValue?.replace(/_/g, ' ')}</strong>
+                        </span>
+                        <span style={{ fontSize: '11px', color: 'var(--text-hint)' }}>→</span>
+                        <span style={{ fontSize: '11px', color: 'var(--text-hint)' }}>
+                          Pool: <strong>{item.poolValue?.replace(/_/g, ' ')}</strong>
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: '600', color: barColor }}>{item.matchPercent}%</span>
+                        <span style={{ width: '20px', height: '20px', borderRadius: '50%', background: statusBg,
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontSize: '10px', fontWeight: '700', color: barColor }}>{statusEmoji}</span>
+                      </div>
+                    </div>
+                    <div style={{ width: '100%', height: '4px', borderRadius: '2px', background: '#eee', overflow: 'hidden' }}>
+                      <div style={{ width: `${item.matchPercent}%`, height: '100%', borderRadius: '2px', background: barColor, transition: 'width 0.4s' }} />
+                    </div>
+                    <div style={{ fontSize: '10px', color: 'var(--text-hint)', marginTop: '2px', textAlign: 'right' }}>
+                      Weight: {Math.round(item.weight * 100)}%
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Chat */}
+        {isMember && (
+          <div className="card" style={{ padding: '24px' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: '500', marginBottom: '16px' }}>Group Chat</h3>
+
+            <div style={{ maxHeight: '400px', overflowY: 'auto', marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {messages.length === 0 ? (
+                <p style={{ color: 'var(--text-hint)', fontSize: '13px', textAlign: 'center', padding: '24px 0' }}>No messages yet. Start the conversation!</p>
+              ) : messages.map(msg => (
+                <div key={msg.id} style={{
+                  padding: '10px 14px', borderRadius: 'var(--radius-sm)',
+                  background: msg.senderId === user?.id ? 'var(--sage-100)' : '#f5f5f5',
+                  alignSelf: msg.senderId === user?.id ? 'flex-end' : 'flex-start',
+                  maxWidth: '75%',
+                }}>
+                  <p style={{ fontSize: '11px', fontWeight: '500', color: 'var(--sage-600)', marginBottom: '2px' }}>
+                    {msg.sender?.name}
+                  </p>
+                  <p style={{ fontSize: '14px', color: 'var(--text-primary)' }}>{msg.content}</p>
+                  <p style={{ fontSize: '10px', color: 'var(--text-hint)', marginTop: '4px' }}>
+                    {new Date(msg.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleSend} style={{ display: 'flex', gap: '8px' }}>
+              <input className="input" value={msgInput} onChange={e => setMsgInput(e.target.value)}
+                placeholder="Type a message..." style={{ flex: 1 }} />
+              <button className="btn-primary" type="submit">Send</button>
+            </form>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+
+________Pools.jsx------frontend/src/pages/Pools.jsx--------
+
+import { useState, useEffect } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import api from '../api/client'
+
+export default function Pools() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [pools, setPools] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [mlMode, setMlMode] = useState(true)
+  const [createForm, setCreateForm] = useState({
+    targetSize: 3, bhkPref: 'two_bhk', budgetPerHead: '', preferredArea: '',
+  })
+
+  useEffect(() => {
+    if (!user) { setLoading(false); return }
+    const endpoint = mlMode ? '/pools/ml-scores' : '/pools'
+    api.get(endpoint)
+      .then(r => setPools(r.data))
+      .catch(e => {
+        // Fallback to basic scoring if ML unavailable
+        if (mlMode) {
+          api.get('/pools').then(r => setPools(r.data)).catch(() => setError('Failed to load pools'))
+        } else {
+          setError(e.response?.data?.error || 'Failed to load pools')
+        }
+      })
+      .finally(() => setLoading(false))
+  }, [user, mlMode])
+
+  const handleCreate = async (e) => {
+    e.preventDefault()
+    try {
+      const res = await api.post('/pools', createForm)
+      navigate(`/pools/${res.data.id}`)
+    } catch (err) { setError(err.response?.data?.error || 'Failed to create pool') }
+  }
+
+  const scoreColor = (score) => score >= 70 ? 'var(--sage-600)' : score >= 40 ? 'var(--amber-text)' : 'var(--red-text)'
+
+  if (!user) return (
+    <div className="page-container" style={{ padding: '80px 0', textAlign: 'center' }}>
+      <h2 style={{ fontSize: '22px', marginBottom: '12px' }}>Log in to browse pools</h2>
+      <p style={{ color: 'var(--text-secondary)', marginBottom: '24px' }}>Pools require a habit profile to calculate compatibility scores.</p>
+      <button className="btn-primary" onClick={() => navigate('/login')}>Log in</button>
+    </div>
+  )
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--warm-white)' }}>
+      <div className="page-container" style={{ paddingTop: '32px', paddingBottom: '48px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
+          <h1 style={{ fontSize: '28px', fontWeight: '600' }}>Flatmate Pools</h1>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button className={mlMode ? 'btn-secondary' : 'btn-ghost'} onClick={() => { setMlMode(!mlMode); setLoading(true) }}
+              style={{ padding: '7px 14px', fontSize: '12px' }}>
+              {mlMode ? '🧠 ML Scoring' : '📊 Basic Scoring'}
+            </button>
+            <button className="btn-primary" onClick={() => setShowCreate(!showCreate)}>
+              {showCreate ? 'Cancel' : '+ Create Pool'}
+            </button>
+          </div>
+        </div>
+
+        {mlMode && (
+          <div style={{ padding: '10px 14px', background: 'var(--sage-50)', borderRadius: 'var(--radius-sm)',
+            marginBottom: '16px', fontSize: '12px', color: 'var(--sage-800)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            🧠 Using ML engine — weighted cosine similarity + k-means clustering. Pools in your cluster are prioritised.
+          </div>
+        )}
+
+        {error && <div className="error-banner" style={{ marginBottom: '16px' }}>{error}</div>}
+
+        {showCreate && (
+          <form onSubmit={handleCreate} className="card" style={{ padding: '20px', marginBottom: '20px' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: '500', marginBottom: '16px' }}>Create an Open Pool</h3>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+              <input className="input" placeholder="Preferred Area" required value={createForm.preferredArea}
+                onChange={e => setCreateForm({ ...createForm, preferredArea: e.target.value })} style={{ flex: '1 1 180px' }} />
+              <input className="input" type="number" placeholder="Budget/head ₹" required value={createForm.budgetPerHead}
+                onChange={e => setCreateForm({ ...createForm, budgetPerHead: e.target.value })} style={{ flex: '0 1 130px' }} />
+              <select className="input" value={createForm.bhkPref} onChange={e => setCreateForm({ ...createForm, bhkPref: e.target.value })}
+                style={{ flex: '0 1 120px' }}>
+                <option value="room">Room</option>
+                <option value="one_bhk">1 BHK</option>
+                <option value="two_bhk">2 BHK</option>
+                <option value="three_bhk">3 BHK</option>
+              </select>
+              <input className="input" type="number" placeholder="Group size" min="2" max="8" required value={createForm.targetSize}
+                onChange={e => setCreateForm({ ...createForm, targetSize: parseInt(e.target.value) })} style={{ flex: '0 1 100px' }} />
+            </div>
+            <button className="btn-primary" type="submit">Create Pool</button>
+          </form>
+        )}
+
+        {loading ? (
+          <p style={{ color: 'var(--text-hint)', textAlign: 'center', padding: '48px 0' }}>Loading pools...</p>
+        ) : pools.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '48px 0' }}>
+            <p style={{ color: 'var(--text-hint)', marginBottom: '12px' }}>No open pools available right now.</p>
+            <p style={{ fontSize: '13px', color: 'var(--text-hint)' }}>Create one to start finding flatmates!</p>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '16px' }}>
+            {pools.map(pool => (
+              <Link to={`/pools/${pool.id}`} key={pool.id} style={{ textDecoration: 'none' }}>
+                <div className="card" style={{ padding: '20px', transition: 'box-shadow 0.15s' }}
+                  onMouseEnter={e => e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,0,0,0.1)'}
+                  onMouseLeave={e => e.currentTarget.style.boxShadow = 'var(--shadow-card)'}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
+                    <div>
+                      <h3 style={{ fontSize: '15px', fontWeight: '500', marginBottom: '4px' }}>
+                        {pool.listing ? pool.listing.title : `Open Pool — ${pool.preferredArea || 'Any area'}`}
+                      </h3>
+                      <p style={{ fontSize: '12px', color: 'var(--text-hint)' }}>
+                        {pool.type} · {pool.currentSize}/{pool.targetSize} members · {pool.status}
+                      </p>
+                    </div>
+                    <div style={{
+                      width: '48px', height: '48px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      background: 'var(--sage-100)', fontSize: '16px', fontWeight: '600', color: scoreColor(pool.finalScore),
+                    }}>
+                      {pool.finalScore}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                    <span className="badge-match">Habit: {pool.habitScore}</span>
+                    <span className="badge-neutral">Arrangement: {pool.arrangementScore}</span>
+                    {pool.clusterMatch != null && (
+                      pool.clusterMatch
+                        ? <span style={{ display: 'inline-block', padding: '3px 10px', background: '#E8F5E9', color: '#2E7D32', borderRadius: '20px', fontSize: '11px', fontWeight: '500' }}>✓ Same Cluster</span>
+                        : <span className="badge-neutral">Different Cluster</span>
+                    )}
+                    {pool.budgetPerHead && <span className="badge-neutral">₹{pool.budgetPerHead}/head</span>}
+                  </div>
+
+                  <div style={{ fontSize: '12px', color: 'var(--text-hint)' }}>
+                    Members: {pool.members?.map(m => m.user?.name).join(', ')}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+
+________Profile.jsx------frontend/src/pages/Profile.jsx--------
+
+import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import api from '../api/client'
+
+const HABIT_OPTIONS = {
+  diet: ['veg', 'eggetarian', 'non_veg'],
+  smoking: ['no', 'okay_with_it', 'yes'],
+  drinking: ['no', 'socially', 'yes'],
+  sleepSchedule: ['early', 'flexible', 'night_owl'],
+  workType: ['wfh', 'office', 'college'],
+  cleanliness: ['high', 'moderate', 'chill'],
+  guests: ['never', 'rarely', 'frequently'],
+}
+
+const LABELS = {
+  diet: 'Diet', smoking: 'Smoking', drinking: 'Drinking',
+  sleepSchedule: 'Sleep Schedule', workType: 'Work Type',
+  cleanliness: 'Cleanliness', guests: 'Guests',
+}
+
+export default function Profile() {
+  const { user, login, logout } = useAuth()
+  const navigate = useNavigate()
+  const [profile, setProfile] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const [tags, setTags] = useState([])
+  const [newTag, setNewTag] = useState('')
+
+  useEffect(() => {
+    if (!user) { navigate('/login'); return }
+    Promise.all([
+      api.get('/auth/me').then(r => setProfile(r.data)),
+      api.get('/tags').then(r => setTags(r.data)),
+    ]).finally(() => setLoading(false))
+  }, [user])
+
+  const handleSave = async (e) => {
+    e.preventDefault()
+    setSaving(true); setMsg(null)
+    try {
+      const { name, role, habitProfile } = profile
+      const hp = habitProfile || {}
+      const res = await api.patch('/auth/me', {
+        name, role,
+        habitProfile: {
+          diet: hp.diet, smoking: hp.smoking, drinking: hp.drinking,
+          sleepSchedule: hp.sleepSchedule, workType: hp.workType,
+          cleanliness: hp.cleanliness, guests: hp.guests,
+          genderPref: hp.genderPref || null,
+          budgetMin: hp.budgetMin ? parseInt(hp.budgetMin) : null,
+          budgetMax: hp.budgetMax ? parseInt(hp.budgetMax) : null,
+          preferredArea: hp.preferredArea || null,
+        },
+      })
+      setProfile(res.data)
+      login(res.data, localStorage.getItem('token'))
+      setMsg('Profile saved!')
+    } catch (err) { setMsg(err.response?.data?.error || 'Save failed') }
+    finally { setSaving(false) }
+  }
+
+  const updateHabit = (field, value) => {
+    setProfile(prev => ({
+      ...prev,
+      habitProfile: { ...(prev.habitProfile || {}), [field]: value },
+    }))
+  }
+
+  const addTag = async () => {
+    if (!newTag.trim()) return
+    try {
+      const res = await api.post('/tags', { tag: newTag.trim() })
+      setTags(prev => [...prev, res.data])
+      setNewTag('')
+    } catch { }
+  }
+
+  const deleteTag = async (tagId) => {
+    try {
+      await api.delete(`/tags/${tagId}`)
+      setTags(prev => prev.filter(t => t.id !== tagId))
+    } catch { }
+  }
+
+  if (!user) return null
+  if (loading) return <div className="page-container" style={{ padding: '48px 0', textAlign: 'center', color: 'var(--text-hint)' }}>Loading...</div>
+
+  const hp = profile?.habitProfile || {}
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--warm-white)' }}>
+      <div className="page-container" style={{ paddingTop: '32px', paddingBottom: '48px', maxWidth: '700px' }}>
+        <h1 style={{ fontSize: '28px', fontWeight: '600', marginBottom: '24px' }}>Your Profile</h1>
+
+        {msg && <div style={{
+          padding: '10px 14px', borderRadius: 'var(--radius-sm)', marginBottom: '16px', fontSize: '13px',
+          background: msg.includes('saved') ? 'var(--sage-100)' : 'var(--red-bg)',
+          color: msg.includes('saved') ? 'var(--sage-800)' : 'var(--red-text)',
+        }}>{msg}</div>}
+
+        <form onSubmit={handleSave}>
+          {/* Basic info */}
+          <div className="card" style={{ padding: '24px', marginBottom: '16px' }}>
+            <h2 style={{ fontSize: '16px', fontWeight: '500', marginBottom: '16px' }}>Basic Info</h2>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 200px' }}>
+                <label style={{ fontSize: '12px', color: 'var(--text-hint)', display: 'block', marginBottom: '4px' }}>Name</label>
+                <input className="input" value={profile?.name || ''} onChange={e => setProfile({ ...profile, name: e.target.value })} />
+              </div>
+              <div style={{ flex: '0 1 150px' }}>
+                <label style={{ fontSize: '12px', color: 'var(--text-hint)', display: 'block', marginBottom: '4px' }}>Role</label>
+                <select className="input" value={profile?.role || 'seeker'} onChange={e => setProfile({ ...profile, role: e.target.value })}>
+                  <option value="seeker">Seeker</option>
+                  <option value="lister">Lister</option>
+                  <option value="both">Both</option>
+                </select>
+              </div>
+            </div>
+            <p style={{ fontSize: '12px', color: 'var(--text-hint)', marginTop: '8px' }}>Email: {profile?.email}</p>
+          </div>
+
+          {/* Habit Profile */}
+          <div className="card" style={{ padding: '24px', marginBottom: '16px' }}>
+            <h2 style={{ fontSize: '16px', fontWeight: '500', marginBottom: '16px' }}>Habit Profile</h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '14px' }}>
+              {Object.entries(HABIT_OPTIONS).map(([field, options]) => (
+                <div key={field}>
+                  <label style={{ fontSize: '12px', color: 'var(--text-hint)', display: 'block', marginBottom: '4px' }}>{LABELS[field]}</label>
+                  <select className="input" value={hp[field] || ''} onChange={e => updateHabit(field, e.target.value)}>
+                    <option value="">Select...</option>
+                    {options.map(o => <option key={o} value={o}>{o.replace(/_/g, ' ')}</option>)}
+                  </select>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '14px' }}>
+              <div style={{ flex: '1 1 120px' }}>
+                <label style={{ fontSize: '12px', color: 'var(--text-hint)', display: 'block', marginBottom: '4px' }}>Min Budget</label>
+                <input className="input" type="number" placeholder="₹" value={hp.budgetMin || ''} onChange={e => updateHabit('budgetMin', e.target.value)} />
+              </div>
+              <div style={{ flex: '1 1 120px' }}>
+                <label style={{ fontSize: '12px', color: 'var(--text-hint)', display: 'block', marginBottom: '4px' }}>Max Budget</label>
+                <input className="input" type="number" placeholder="₹" value={hp.budgetMax || ''} onChange={e => updateHabit('budgetMax', e.target.value)} />
+              </div>
+              <div style={{ flex: '1 1 160px' }}>
+                <label style={{ fontSize: '12px', color: 'var(--text-hint)', display: 'block', marginBottom: '4px' }}>Preferred Area</label>
+                <input className="input" placeholder="e.g. Koramangala" value={hp.preferredArea || ''} onChange={e => updateHabit('preferredArea', e.target.value)} />
+              </div>
+            </div>
+          </div>
+
+          <button className="btn-primary" type="submit" disabled={saving} style={{ marginBottom: '24px' }}>
+            {saving ? 'Saving...' : 'Save Profile'}
+          </button>
+        </form>
+
+        {/* Tags */}
+        <div className="card" style={{ padding: '24px' }}>
+          <h2 style={{ fontSize: '16px', fontWeight: '500', marginBottom: '16px' }}>Your Tags</h2>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+            {tags.map(tag => (
+              <span key={tag.id} className="badge-match" style={{ padding: '5px 12px', fontSize: '13px', cursor: 'pointer' }}
+                onClick={() => deleteTag(tag.id)} title="Click to remove">
+                {tag.tag} ×
+              </span>
+            ))}
+            {tags.length === 0 && <span style={{ fontSize: '13px', color: 'var(--text-hint)' }}>No tags yet</span>}
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <input className="input" placeholder="Add a tag (e.g. pet-friendly)" value={newTag}
+              onChange={e => setNewTag(e.target.value)} onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addTag())}
+              style={{ flex: 1 }} />
+            <button className="btn-secondary" type="button" onClick={addTag}>Add</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+
+________Register.jsx------frontend/src/pages/Register.jsx--------
+
+import { useState } from 'react'
+import { useNavigate, Link } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import api from '../api/client'
+
+export default function Register() {
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const [form, setForm] = useState({ name: '', email: '', password: '' })
+  const [error, setError] = useState(null)
+  const [loading, setLoading] = useState(false)
+
+  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value })
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const res = await api.post('/auth/register', form)
+      login(res.data.user, res.data.token)
+      navigate('/profile')
+    } catch (err) {
+      setError(err.response?.data?.error ?? 'Registration failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div style={styles.page}>
+      <div style={styles.card}>
+        <h1 style={styles.logo}>NestMate</h1>
+        <h2 style={styles.title}>Create your account</h2>
+
+        {error && <div style={styles.error}>{error}</div>}
+
+        <form onSubmit={handleSubmit} style={styles.form}>
+          <label style={styles.label}>Name</label>
+          <input
+            style={styles.input}
+            type="text"
+            name="name"
+            value={form.name}
+            onChange={handleChange}
+            placeholder="Your full name"
+            required
+          />
+
+          <label style={styles.label}>Email</label>
+          <input
+            style={styles.input}
+            type="email"
+            name="email"
+            value={form.email}
+            onChange={handleChange}
+            placeholder="you@example.com"
+            required
+          />
+
+          <label style={styles.label}>Password</label>
+          <input
+            style={styles.input}
+            type="password"
+            name="password"
+            value={form.password}
+            onChange={handleChange}
+            placeholder="••••••••"
+            required
+          />
+
+          <button style={styles.button} type="submit" disabled={loading}>
+            {loading ? 'Creating account...' : 'Sign up'}
+          </button>
+        </form>
+
+        <p style={styles.footer}>
+          Already have an account? <Link to="/login" style={styles.link}>Log in</Link>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+const styles = {
+  page: {
+    minHeight: '100vh',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f5f5f0',
+    fontFamily: 'system-ui, sans-serif',
+  },
+  card: {
+    background: '#fff',
+    borderRadius: '16px',
+    padding: '40px',
+    width: '100%',
+    maxWidth: '400px',
+    boxShadow: '0 4px 24px rgba(0,0,0,0.08)',
+  },
+  logo: {
+    fontSize: '28px',
+    fontWeight: '700',
+    color: '#1a1a2e',
+    margin: '0 0 4px',
+  },
+  title: {
+    fontSize: '16px',
+    fontWeight: '400',
+    color: '#666',
+    margin: '0 0 28px',
+  },
+  form: { display: 'flex', flexDirection: 'column', gap: '8px' },
+  label: { fontSize: '13px', fontWeight: '500', color: '#333' },
+  input: {
+    padding: '10px 14px',
+    borderRadius: '8px',
+    border: '1px solid #ddd',
+    fontSize: '14px',
+    marginBottom: '8px',
+    outline: 'none',
+  },
+  button: {
+    marginTop: '8px',
+    padding: '12px',
+    backgroundColor: '#1a1a2e',
+    color: '#fff',
+    border: 'none',
+    borderRadius: '8px',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'pointer',
+  },
+  error: {
+    backgroundColor: '#fff0f0',
+    color: '#c0392b',
+    padding: '10px 14px',
+    borderRadius: '8px',
+    fontSize: '13px',
+    marginBottom: '16px',
+  },
+  footer: { textAlign: 'center', fontSize: '13px', color: '#666', marginTop: '20px' },
+  link: { color: '#1a1a2e', fontWeight: '600' },
+}
+
+
+________main.py------ml/main.py--------
+
+"""
+main.py — NestMate ML Microservice
+-----------------------------------
+FastAPI app exposing two internal endpoints:
+  POST /ml/score-listing   → Isolation Forest fraud detection
+  POST /ml/match-pools     → Weighted cosine + k-means pool matching
+
+Start:
+    uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+Or:
+    python main.py
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
+
+from routers.fraud    import router as fraud_router
+from routers.matching import router as matching_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Pre-load both models on startup to avoid cold-start latency."""
+    print("[startup] Loading fraud detection model...")
+    try:
+        from models.fraud_model import _load
+        _load()
+        print("[startup] Fraud model ready.")
+    except FileNotFoundError:
+        print("[startup] WARNING: Fraud model not trained yet. "
+              "Run: python train.py --input /path/to/Listings.csv")
+    except Exception as e:
+        print(f"[startup] WARNING: Fraud model error: {e}")
+
+    print("[startup] Loading k-means matching model...")
+    try:
+        from models.match_model import _load_kmeans
+        _load_kmeans()
+        print("[startup] Matching model ready.")
+    except Exception as e:
+        print(f"[startup] WARNING: Matching model error: {e}")
+
+    yield
+    print("[shutdown] ML service shutting down.")
+
+
+app = FastAPI(
+    title="NestMate ML Service",
+    description="Internal ML microservice: fraud detection + flatmate matching.",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[os.getenv("BACKEND_URL", "http://localhost:5000")],
+    allow_methods=["POST"],
+    allow_headers=["Content-Type"],
+)
+
+app.include_router(fraud_router,    prefix="/ml", tags=["Fraud Detection"])
+app.include_router(matching_router, prefix="/ml", tags=["Flatmate Matching"])
+
+
+@app.get("/health", tags=["Health"])
+async def health():
+    return {"status": "ok", "service": "nestmate-ml"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=int(os.getenv("ML_PORT", 8000)),
+        reload=True,
+    )
+
+
+________requirements.txt------ml/requirements.txt--------
+
+fastapi==0.111.0
+uvicorn[standard]==0.29.0
+pydantic==2.7.1
+scikit-learn==1.4.2
+pandas==2.2.2
+numpy==1.26.4
+
+
+________train.py------ml/train.py--------
+
+"""
+train.py
+--------
+One-shot setup script. Run this once after placing Listings.csv.
+
+Steps:
+  1. Preprocess + engineer features from Kaggle CSV
+  2. Inject synthetic fraud anomalies (for evaluation)
+  3. Train + save Isolation Forest fraud model
+  4. Generate synthetic habit profiles (300 rows)
+  5. Fit + save k-means clustering model for flatmate matching
+
+Usage:
+    cd nestmate/ml
+    python train.py --input /path/to/Listings.csv
+
+Optional:
+    python train.py --input /path/to/Listings.csv --sample 50000
+    (trains on a 50k subsample — faster, still good accuracy)
+"""
+
+import sys
+import os
+import argparse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input",  required=True,
+                        help="Path to the Kaggle Listings.csv file")
+    parser.add_argument("--sample", type=int, default=None,
+                        help="Subsample N rows for faster iteration (default: all ~279k)")
+    args = parser.parse_args()
+
+    if not os.path.exists(args.input):
+        print(f"ERROR: File not found: {args.input}")
+        sys.exit(1)
+
+    os.makedirs("data",   exist_ok=True)
+    os.makedirs("models", exist_ok=True)
+
+    print("=" * 60)
+    print("NestMate ML — Training pipeline")
+    print(f"Input: {args.input}")
+    if args.sample:
+        print(f"Sample: {args.sample:,} rows")
+    print("=" * 60)
+
+    # Step 1 + 2 + 3: Fraud model (preprocessing happens inside)
+    print("\n[1/2] Training Isolation Forest fraud detection model...")
+    from models.fraud_model import train as train_fraud
+    train_fraud(args.input, sample_n=args.sample)
+
+    # Step 4 + 5: Matching model
+    print("\n[2/2] Generating habit profiles + fitting k-means matching model...")
+    from data.generate_profiles import generate_habit_profiles
+    profiles_df = generate_habit_profiles(n=300)
+    profiles_df.to_csv("data/habit_profiles.csv", index=False)
+    print(f"      → data/habit_profiles.csv ({len(profiles_df)} rows)")
+
+    from models.match_model import _build_and_save_kmeans
+    _build_and_save_kmeans()
+
+    print("\n" + "=" * 60)
+    print("Training complete. Saved artifacts:")
+    print("  models/fraud_model.pkl   ← Isolation Forest + scaler + city medians")
+    print("  models/kmeans.pkl        ← k-means cluster model")
+    print("  data/habit_profiles.csv  ← Synthetic profiles for matching demo")
+    print("\nStart the service with:")
+    print("  uvicorn main:app --host 0.0.0.0 --port 8000 --reload")
+    print("=" * 60)
+
+
+if __name__ == "__main__":
+    main()
+
+
+________generate_profiles.py------ml/data/generate_profiles.py--------
+
+"""
+generate_profiles.py
+--------------------
+Generates 300 synthetic user habit profiles for testing and
+demonstrating the flatmate matching engine.
+
+No real flatmate compatibility dataset exists, so synthetic generation
+is the standard approach (documented in project spec Section 10).
+
+Run directly:  python data/generate_profiles.py
+"""
+
+import os
+import random
+import pandas as pd
+
+SEED = 42
+random.seed(SEED)
+
+OUTPUT_PATH = os.path.join(os.path.dirname(__file__), "habit_profiles.csv")
+
+HABIT_OPTIONS = {
+    "diet":           ["veg", "non_veg", "eggetarian"],
+    "smoking":        ["yes", "no", "okay_with_it"],
+    "drinking":       ["yes", "no", "socially"],
+    "sleep_schedule": ["early", "night_owl", "flexible"],
+    "work_type":      ["wfh", "office", "college"],
+    "cleanliness":    ["high", "moderate", "chill"],
+    "guests":         ["frequently", "rarely", "never"],
+}
+
+# Realistic skewed weights so profiles aren't uniformly random
+HABIT_WEIGHTS = {
+    "diet":           [0.45, 0.35, 0.20],
+    "smoking":        [0.15, 0.65, 0.20],
+    "drinking":       [0.20, 0.45, 0.35],
+    "sleep_schedule": [0.25, 0.35, 0.40],
+    "work_type":      [0.30, 0.40, 0.30],
+    "cleanliness":    [0.30, 0.45, 0.25],
+    "guests":         [0.20, 0.50, 0.30],
+}
+
+AREAS = [
+    "Koramangala", "Indiranagar", "HSR Layout", "Whitefield",
+    "Andheri", "Bandra", "Powai", "Malad",
+    "Hauz Khas", "Saket", "Dwarka", "Rohini",
+    "Banjara Hills", "Gachibowli", "Kondapur",
+    "Kothrud", "Viman Nagar", "Kalyani Nagar",
+]
+
+
+def generate_habit_profiles(n: int = 300) -> pd.DataFrame:
+    rows = []
+    for i in range(n):
+        row = {"profile_id": i + 1}
+        for field, options in HABIT_OPTIONS.items():
+            row[field] = random.choices(options, weights=HABIT_WEIGHTS[field])[0]
+        row["budget_min"] = random.choice(range(5000, 20000, 1000))
+        row["budget_max"] = row["budget_min"] + random.choice(range(5000, 25000, 2500))
+        row["preferred_area"] = random.choice(AREAS)
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+if __name__ == "__main__":
+    df = generate_habit_profiles()
+    df.to_csv(OUTPUT_PATH, index=False)
+    print(f"[generate_profiles] Saved {len(df)} profiles → {OUTPUT_PATH}")
+
+
+________preprocess.py------ml/data/preprocess.py--------
+
+"""
+preprocess.py
+-------------
+Loads the Kaggle Airbnb listings CSV, engineers the features needed for
+the Isolation Forest fraud detection model, and saves a clean
+processed_listings.csv to data/.
+
+Also injects synthetic anomalies so we have labelled examples to
+evaluate the model against (standard academic practice when no real
+fraud labels exist — see project design doc, Section 10).
+
+Run directly:
+    python data/preprocess.py --input path/to/Listings.csv
+
+Or imported by fraud_model.py:
+    from data.preprocess import load_and_engineer
+"""
+
+from __future__ import annotations
+
+import os
+import ast
+import argparse
+import numpy as np
+import pandas as pd
+from datetime import datetime
+
+HERE       = os.path.dirname(os.path.abspath(__file__))
+OUTPUT_CSV = os.path.join(HERE, "processed_listings.csv")
+
+# ── City-level median prices (USD) derived from the dataset itself ─────────────
+# These are recomputed at runtime from real data; the dict below is a
+# fallback used at inference time when the city isn't in the training set.
+FALLBACK_MEDIAN = 125   # global median from dataset exploration
+
+# ── Feature engineering ────────────────────────────────────────────────────────
+
+def _parse_amenity_count(amenities_str) -> int:
+    """Count amenities from JSON-array string."""
+    try:
+        return len(ast.literal_eval(str(amenities_str)))
+    except Exception:
+        return 0
+
+
+def _host_age_days(host_since_str) -> float:
+    """Days since host joined Airbnb (as of a fixed reference date)."""
+    REFERENCE_DATE = datetime(2023, 1, 1)
+    try:
+        dt = datetime.strptime(str(host_since_str).strip(), "%Y-%m-%d")
+        return max(0, (REFERENCE_DATE - dt).days)
+    except Exception:
+        return 365  # neutral fallback
+
+
+def _superhost_flag(val) -> int:
+    return 1 if str(val).strip().lower() == "t" else 0
+
+
+def _identity_verified(val) -> int:
+    return 1 if str(val).strip().lower() == "t" else 0
+
+
+def _has_profile_pic(val) -> int:
+    return 1 if str(val).strip().lower() == "t" else 0
+
+
+def engineer_features(df: pd.DataFrame, city_medians: dict | None = None) -> pd.DataFrame:
+    """
+    Takes the raw Kaggle DataFrame and returns a feature DataFrame
+    with one row per listing and the columns the model uses.
+
+    Feature set (mirrors project spec Section 7.1):
+      1. price_to_median_ratio   — listing price vs city median
+      2. amenity_count           — proxy for description richness / effort
+      3. host_age_days           — how long the host has been on the platform
+      4. host_total_listings     — power hosts are less likely to be fraud
+      5. is_superhost            — Airbnb-verified quality host
+      6. identity_verified       — host identity confirmed
+      7. has_profile_pic         — basic trust signal
+      8. min_nights_flag         — minimum_nights > 365 is anomalous
+      9. accommodates            — very high values (>10) flag unusual listings
+    """
+    out = pd.DataFrame()
+
+    # price_to_median_ratio
+    if city_medians is None:
+        city_medians = df.groupby("city")["price"].median().to_dict()
+    out["city_median"] = df["city"].map(city_medians).fillna(FALLBACK_MEDIAN)
+    out["price_to_median_ratio"] = (df["price"] / out["city_median"]).clip(0, 20)
+
+    # amenity_count
+    out["amenity_count"] = df["amenities"].apply(_parse_amenity_count)
+
+    # host signals
+    out["host_age_days"]         = df["host_since"].apply(_host_age_days)
+    out["host_total_listings"]   = df["host_total_listings_count"].fillna(1).clip(0, 500)
+    out["is_superhost"]          = df["host_is_superhost"].apply(_superhost_flag)
+    out["identity_verified"]     = df["host_identity_verified"].apply(_identity_verified)
+    out["has_profile_pic"]       = df["host_has_profile_pic"].apply(_has_profile_pic)
+
+    # listing anomaly signals
+    out["min_nights_flag"]  = (df["minimum_nights"] > 365).astype(int)
+    out["accommodates"]     = df["accommodates"].clip(1, 16)
+
+    # carry through for reference
+    out["listing_id"] = df["listing_id"].values
+    out["price"]      = df["price"].values
+    out["city"]       = df["city"].values
+
+    return out.reset_index(drop=True)
+
+
+# ── Synthetic anomaly injection ────────────────────────────────────────────────
+# We inject labelled fraud rows so we can evaluate the model.
+# These archetypes are based on known rental fraud patterns.
+
+def inject_fraud(df_features: pd.DataFrame,
+                 n_fraud: int = 2000,
+                 seed: int = 42) -> pd.DataFrame:
+    """
+    Injects n_fraud synthetic anomaly rows into the feature DataFrame
+    and adds an `is_fraud` label column (0 = normal, 1 = injected fraud).
+
+    Four archetypes:
+      1. Bait-and-switch: suspiciously cheap, very few amenities, new host
+      2. Ghost listing:   high price, zero amenities, brand-new account
+      3. Bulk scammer:    many listings, no superhost, not verified
+      4. Location spoof:  price looks OK, all trust signals fail
+    """
+    rng = np.random.default_rng(seed)
+    df_features = df_features.copy()
+    df_features["is_fraud"] = 0
+
+    n_each = n_fraud // 4
+    fraud_rows = []
+
+    city_medians = df_features.groupby("city")["price"].median().to_dict()
+    cities = list(city_medians.keys())
+
+    for archetype in range(1, 5):
+        for _ in range(n_each):
+            city = rng.choice(cities)
+            median = city_medians.get(city, FALLBACK_MEDIAN)
+
+            if archetype == 1:       # cheap bait
+                row = dict(
+                    price_to_median_ratio = rng.uniform(0.05, 0.25),
+                    amenity_count         = int(rng.integers(0, 3)),
+                    host_age_days         = int(rng.integers(0, 10)),
+                    host_total_listings   = int(rng.integers(1, 3)),
+                    is_superhost          = 0,
+                    identity_verified     = 0,
+                    has_profile_pic       = 0,
+                    min_nights_flag       = 0,
+                    accommodates          = int(rng.integers(1, 4)),
+                )
+            elif archetype == 2:     # ghost listing
+                row = dict(
+                    price_to_median_ratio = rng.uniform(2.5, 8.0),
+                    amenity_count         = 0,
+                    host_age_days         = int(rng.integers(0, 7)),
+                    host_total_listings   = 1,
+                    is_superhost          = 0,
+                    identity_verified     = 0,
+                    has_profile_pic       = 0,
+                    min_nights_flag       = 1,
+                    accommodates          = int(rng.integers(1, 3)),
+                )
+            elif archetype == 3:     # bulk scammer
+                row = dict(
+                    price_to_median_ratio = rng.uniform(0.3, 0.6),
+                    amenity_count         = int(rng.integers(1, 5)),
+                    host_age_days         = int(rng.integers(5, 30)),
+                    host_total_listings   = int(rng.integers(200, 500)),
+                    is_superhost          = 0,
+                    identity_verified     = 0,
+                    has_profile_pic       = int(rng.integers(0, 2)),
+                    min_nights_flag       = 0,
+                    accommodates          = int(rng.integers(2, 6)),
+                )
+            else:                    # all trust signals fail
+                row = dict(
+                    price_to_median_ratio = rng.uniform(0.4, 1.2),
+                    amenity_count         = int(rng.integers(2, 8)),
+                    host_age_days         = int(rng.integers(0, 20)),
+                    host_total_listings   = int(rng.integers(1, 4)),
+                    is_superhost          = 0,
+                    identity_verified     = 0,
+                    has_profile_pic       = 0,
+                    min_nights_flag       = int(rng.integers(0, 2)),
+                    accommodates          = int(rng.integers(1, 5)),
+                )
+
+            row.update({
+                "city_median": median,
+                "price":       row["price_to_median_ratio"] * median,
+                "listing_id":  -1,
+                "city":        city,
+                "is_fraud":    1,
+            })
+            fraud_rows.append(row)
+
+    fraud_df = pd.DataFrame(fraud_rows)
+    combined = pd.concat([df_features, fraud_df], ignore_index=True)
+    return combined.sample(frac=1, random_state=seed).reset_index(drop=True)
+
+
+# ── Feature columns the model trains on ───────────────────────────────────────
+MODEL_FEATURES = [
+    "price_to_median_ratio",
+    "amenity_count",
+    "host_age_days",
+    "host_total_listings",
+    "is_superhost",
+    "identity_verified",
+    "has_profile_pic",
+    "min_nights_flag",
+    "accommodates",
+]
+
+
+# ── Main load function ─────────────────────────────────────────────────────────
+
+def load_and_engineer(csv_path: str,
+                      inject_anomalies: bool = True,
+                      n_fraud: int = 2000,
+                      sample_n: int | None = None) -> tuple[pd.DataFrame, dict]:
+    """
+    Loads the Kaggle CSV, engineers features, optionally injects fraud.
+
+    Returns:
+        (feature_df, city_medians)
+        feature_df has MODEL_FEATURES + is_fraud + listing_id + city + price
+        city_medians is saved into the model artifact for inference
+    """
+    print(f"[preprocess] Loading {csv_path} ...")
+    df_raw = pd.read_csv(
+        csv_path,
+        encoding="latin-1",
+        low_memory=False,
+        usecols=[
+            "listing_id", "host_id", "host_since",
+            "host_total_listings_count", "host_is_superhost",
+            "host_has_profile_pic", "host_identity_verified",
+            "city", "latitude", "longitude",
+            "amenities", "price",
+            "minimum_nights", "accommodates",
+        ],
+    )
+
+    # Drop rows with missing critical fields
+    df_raw = df_raw.dropna(subset=["price", "city", "host_since"])
+    df_raw = df_raw[df_raw["price"] > 0]
+
+    if sample_n:
+        df_raw = df_raw.sample(n=min(sample_n, len(df_raw)), random_state=42)
+
+    print(f"[preprocess] Raw rows after cleaning: {len(df_raw):,}")
+
+    city_medians = df_raw.groupby("city")["price"].median().to_dict()
+
+    df_features = engineer_features(df_raw, city_medians)
+    print(f"[preprocess] Features engineered: {df_features.shape}")
+
+    if inject_anomalies:
+        df_features = inject_fraud(df_features, n_fraud=n_fraud)
+        fraud_count = df_features["is_fraud"].sum()
+        print(f"[preprocess] After fraud injection: {len(df_features):,} rows "
+              f"({fraud_count} fraud / {len(df_features)-fraud_count} normal)")
+    else:
+        df_features["is_fraud"] = 0
+
+    return df_features, city_medians
+
+
+# ── CLI ────────────────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", required=True, help="Path to Listings.csv")
+    parser.add_argument("--sample", type=int, default=None,
+                        help="Subsample N rows from raw data (default: all)")
+    args = parser.parse_args()
+
+    df, medians = load_and_engineer(args.input, inject_anomalies=True)
+    df.to_csv(OUTPUT_CSV, index=False)
+    print(f"[preprocess] Saved → {OUTPUT_CSV}")
+
+
+__________init__.py------ml/data/__init__.py--------
+
+
+
+
+________fraud_model.py------ml/models/fraud_model.py--------
+
+"""
+fraud_model.py
+--------------
+Isolation Forest fraud detection model trained on the real Kaggle
+Airbnb listings dataset.
+
+Training:
+    python models/fraud_model.py --input /path/to/Listings.csv
+
+Inference (called by the FastAPI router):
+    from models.fraud_model import score
+    result = score(listing_dict)
+    # → {"fraud_score": 0.72, "is_flagged": True}
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import pickle
+import argparse
+import numpy as np
+from sklearn.ensemble import IsolationForest
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import classification_report, roc_auc_score, confusion_matrix
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+
+MODEL_PATH = os.path.join(HERE, "fraud_model.pkl")
+
+# Contamination = approximate fraction of anomalies in training data.
+# 2000 injected / ~281k total ≈ 0.007; bump slightly for natural outliers.
+CONTAMINATION = 0.01
+THRESHOLD     = 0.50   # fraud_score >= this → is_flagged = True
+
+from data.preprocess import MODEL_FEATURES, load_and_engineer
+
+# ── Indian city rent medians (INR) for NestMate inference ──────────────────────
+# The Isolation Forest was trained on Airbnb USD data. For Indian listings we
+# provide INR medians so the price_to_median_ratio feature remains meaningful.
+INDIAN_CITY_MEDIANS = {
+    "bangalore": 15000, "mumbai": 25000, "delhi": 18000, "hyderabad": 12000,
+    "chennai": 13000, "pune": 12000, "kolkata": 10000, "ahmedabad": 10000,
+    "jaipur": 8000, "lucknow": 8000, "chandigarh": 12000, "kochi": 10000,
+    "gurgaon": 18000, "noida": 14000, "goa": 15000, "indore": 8000,
+}
+
+
+# ── Build a feature vector from a single listing dict (inference) ──────────────
+
+def _build_inference_features(listing: dict,
+                               city_medians: dict,
+                               scaler: StandardScaler) -> np.ndarray:
+    """
+    Converts an Express listing payload into a scaled feature vector.
+    Handles Prisma enum values, nested owner dict, and missing fields.
+    """
+    BHK_ACCOMMODATES = {"one_bhk": 2, "two_bhk": 4, "three_bhk": 6, "room": 1}
+
+    city   = listing.get("city", "")
+    price  = float(listing.get("rent") or listing.get("price") or 0)
+    # Check Indian city medians first (case-insensitive), then training medians
+    median = INDIAN_CITY_MEDIANS.get(city.lower(), city_medians.get(city, 125))
+
+    # amenity_count — for NestMate, photos list length is the proxy
+    amenities    = listing.get("amenities") or listing.get("photos") or []
+    amenity_count = len(amenities) if isinstance(amenities, list) else 0
+
+    host_age = int(listing.get("account_age_days") or 365)
+
+    owner           = listing.get("owner") or {}
+    host_total      = int(owner.get("host_total_listings_count") or
+                         listing.get("host_total_listings_count") or 1)
+    is_superhost    = int(owner.get("is_superhost") or
+                         listing.get("is_superhost") or 0)
+    identity_ver    = int(owner.get("identity_verified") or
+                         listing.get("identity_verified") or 0)
+    has_profile_pic = int(owner.get("has_profile_pic") or
+                         listing.get("has_profile_pic") or 1)
+
+    min_nights      = int(listing.get("minimum_nights") or 1)
+    min_nights_flag = int(min_nights > 365)
+
+    bhk_raw      = listing.get("bhkType") or listing.get("bhk_type") or "room"
+    accommodates = BHK_ACCOMMODATES.get(bhk_raw, 2)
+
+    feat = np.array([[
+        price / median if median > 0 else 1.0,
+        amenity_count,
+        host_age,
+        min(host_total, 500),
+        is_superhost,
+        identity_ver,
+        has_profile_pic,
+        min_nights_flag,
+        accommodates,
+    ]], dtype=float)
+
+    return scaler.transform(feat)
+
+
+def _normalise(raw_scores: np.ndarray) -> np.ndarray:
+    """
+    Flip IsolationForest decision_function output and min-max scale to [0,1].
+    More negative raw → more anomalous → higher fraud_score after flip.
+    """
+    flipped = -raw_scores
+    lo, hi  = flipped.min(), flipped.max()
+    if hi == lo:
+        return np.zeros_like(flipped)
+    return (flipped - lo) / (hi - lo)
+
+
+# ── Training ───────────────────────────────────────────────────────────────────
+
+def train(csv_path: str, sample_n: int | None = None):
+    df, city_medians = load_and_engineer(
+        csv_path,
+        inject_anomalies=True,
+        n_fraud=2000,
+        sample_n=sample_n,
+    )
+
+    X = df[MODEL_FEATURES].values.astype(float)
+    y = df["is_fraud"].values
+
+    scaler   = StandardScaler()
+    X_scaled = scaler.fit_transform(X)
+
+    # Train on normal samples only (unsupervised anomaly detection)
+    X_normal = X_scaled[y == 0]
+    print(f"[fraud_model] Training on {len(X_normal):,} normal samples ...")
+
+    model = IsolationForest(
+        n_estimators=300,
+        contamination=CONTAMINATION,
+        max_samples="auto",
+        random_state=42,
+        n_jobs=-1,
+    )
+    model.fit(X_normal)
+
+    # Evaluate
+    raw_scores   = model.decision_function(X_scaled)
+    fraud_scores = _normalise(raw_scores)
+    preds        = (fraud_scores >= THRESHOLD).astype(int)
+
+    print("\n[fraud_model] Evaluation (real data + injected fraud):")
+    print(classification_report(y, preds, target_names=["normal", "fraud"]))
+    print(f"Confusion matrix:\n{confusion_matrix(y, preds)}")
+    try:
+        print(f"ROC-AUC: {roc_auc_score(y, fraud_scores):.4f}")
+    except Exception:
+        pass
+
+    artifact = {
+        "model":        model,
+        "scaler":       scaler,
+        "city_medians": city_medians,
+        "threshold":    THRESHOLD,
+        "features":     MODEL_FEATURES,
+    }
+    with open(MODEL_PATH, "wb") as f:
+        pickle.dump(artifact, f)
+    print(f"\n[fraud_model] Saved → {MODEL_PATH}")
+    return artifact
+
+
+# ── Inference ──────────────────────────────────────────────────────────────────
+
+_artifact = None
+
+
+def _load() -> dict:
+    global _artifact
+    if _artifact is None:
+        if not os.path.exists(MODEL_PATH):
+            raise FileNotFoundError(
+                f"No trained model at {MODEL_PATH}. "
+                "Run: python train.py --input /path/to/Listings.csv"
+            )
+        with open(MODEL_PATH, "rb") as f:
+            _artifact = pickle.load(f)
+    return _artifact
+
+
+def score(listing: dict) -> dict:
+    """
+    Public inference function called by the FastAPI router.
+
+    Args:
+        listing: dict from Express. Required: city, rent.
+                 Optional: photos/amenities (list), account_age_days,
+                 bhkType, minimum_nights, owner (nested dict).
+
+    Returns:
+        {"fraud_score": float (0.0–1.0), "is_flagged": bool}
+    """
+    art          = _load()
+    city_medians = art["city_medians"]
+    scaler       = art["scaler"]
+    model        = art["model"]
+    threshold    = art["threshold"]
+
+    feat_scaled = _build_inference_features(listing, city_medians, scaler)
+    raw         = model.decision_function(feat_scaled)[0]
+    prediction  = model.predict(feat_scaled)[0]  # -1 = anomaly, 1 = normal
+
+    # Normalise raw decision_function to [0, 1] fraud score.
+    # Model's actual range: normal ≈ +0.13, fraud ≈ -0.08
+    # We map this to: +0.15 → 0.0 (safest), -0.10 → 1.0 (most suspicious)
+    # Linear mapping: fraud_score = (0.15 - raw) / 0.25, clipped to [0, 1]
+    fraud_score = float(np.clip((0.15 - raw) / 0.25, 0.0, 1.0))
+
+    # Flag if model's own anomaly detector says so, OR score is very high
+    is_flagged = bool(prediction == -1 or fraud_score >= threshold)
+
+    return {
+        "fraud_score": round(fraud_score, 4),
+        "is_flagged":  is_flagged,
+    }
+
+
+# ── CLI ────────────────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input",  required=True, help="Path to Listings.csv")
+    parser.add_argument("--sample", type=int,      default=None)
+    args = parser.parse_args()
+    train(args.input, sample_n=args.sample)
+
+
+________match_model.py------ml/models/match_model.py--------
+
+"""
+match_model.py
+--------------
+Flatmate pool matching engine.
+
+Design (from project spec Section 7.2):
+  - Weighted cosine similarity on habit vectors
+  - k-means pre-clustering so scoring runs within clusters (scales better)
+  - Smoking mismatch carries highest weight (0.30), sleep schedule second (0.20)
+
+Public API:
+    from models.match_model import rank_pools
+    ranked = rank_pools(user_profile, pool_list)
+"""
+
+import os
+import sys
+import pickle
+import numpy as np
+import pandas as pd
+from sklearn.cluster import KMeans
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+
+KMEANS_PATH = os.path.join(HERE, "kmeans.pkl")
+DATA_PATH   = os.path.join(ROOT, "data", "habit_profiles.csv")
+
+# ── Encoding maps ──────────────────────────────────────────────────────────────
+# Adjacent numeric values = more compatible.
+# Ordering is deliberate — e.g. "okay_with_it" sits between "no" and "yes".
+
+FIELD_MAPS = {
+    "diet":           {"veg": 0, "eggetarian": 1, "non_veg": 2},
+    "smoking":        {"no": 0, "okay_with_it": 1, "yes": 2},
+    "drinking":       {"no": 0, "socially": 1, "yes": 2},
+    "sleep_schedule": {"early": 0, "flexible": 1, "night_owl": 2},
+    "work_type":      {"office": 0, "college": 1, "wfh": 2},
+    "cleanliness":    {"chill": 0, "moderate": 1, "high": 2},
+    "guests":         {"never": 0, "rarely": 1, "frequently": 2},
+}
+
+# Weights must sum to 1.0
+HABIT_WEIGHTS = {
+    "smoking":        0.30,
+    "sleep_schedule": 0.20,
+    "diet":           0.15,
+    "cleanliness":    0.15,
+    "guests":         0.10,
+    "drinking":       0.05,
+    "work_type":      0.05,
+}
+
+FIELDS     = list(HABIT_WEIGHTS.keys())
+N_CLUSTERS = 8
+
+
+# ── Encoding helpers ───────────────────────────────────────────────────────────
+
+def _to_snake(camel: str) -> str:
+    """sleepSchedule → sleep_schedule"""
+    import re
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", camel).lower()
+
+
+def encode_profile(profile: dict) -> np.ndarray:
+    """
+    Converts a habit profile dict → weighted numeric vector.
+    Accepts both snake_case (Prisma / CSV) and camelCase (Express) keys.
+    Unknown values default to the middle of the scale (1).
+    """
+    vec = []
+    for field in FIELDS:
+        camel = "".join(
+            w.capitalize() if i else w
+            for i, w in enumerate(field.split("_"))
+        )
+        raw = profile.get(field) or profile.get(camel) or None
+        encoded = FIELD_MAPS[field].get(raw, 1) if raw else 1
+        vec.append(encoded * HABIT_WEIGHTS[field])
+    return np.array(vec, dtype=float)
+
+
+def encode_profiles_df(df: pd.DataFrame) -> np.ndarray:
+    return np.array([encode_profile(row.to_dict()) for _, row in df.iterrows()])
+
+
+# ── Scoring functions ──────────────────────────────────────────────────────────
+
+def _weighted_cosine(u: np.ndarray, v: np.ndarray) -> float:
+    denom = np.linalg.norm(u) * np.linalg.norm(v)
+    return float(np.dot(u, v) / denom) if denom > 0 else 0.0
+
+
+def habit_score(user_profile: dict, pool_aggregate: dict) -> float:
+    """0–100 compatibility score between user and pool aggregate."""
+    u = encode_profile(user_profile)
+    p = encode_profile(pool_aggregate)
+    return round(_weighted_cosine(u, p) * 100, 2)
+
+
+def arrangement_score(preferred_co_renters: int, target_size: int) -> float:
+    """Penalises mismatch between user's preferred group size and pool size."""
+    diff = abs(preferred_co_renters - target_size)
+    if diff == 0: return 100.0
+    if diff == 1: return 70.0
+    if diff == 2: return 40.0
+    return 10.0
+
+
+def final_score(h: float, a: float, habit_weight: float = 0.70) -> float:
+    return round(h * habit_weight + a * (1 - habit_weight), 2)
+
+
+# ── k-means clustering ─────────────────────────────────────────────────────────
+
+def _build_and_save_kmeans():
+    if not os.path.exists(DATA_PATH):
+        print("[match_model] Habit profiles not found — generating...")
+        from data.generate_profiles import generate_habit_profiles
+        df = generate_habit_profiles()
+        os.makedirs(os.path.dirname(DATA_PATH), exist_ok=True)
+        df.to_csv(DATA_PATH, index=False)
+    else:
+        df = pd.read_csv(DATA_PATH)
+
+    X  = encode_profiles_df(df)
+    km = KMeans(n_clusters=N_CLUSTERS, random_state=42, n_init=10)
+    km.fit(X)
+
+    with open(KMEANS_PATH, "wb") as f:
+        pickle.dump(km, f)
+    print(f"[match_model] k-means saved → {KMEANS_PATH}")
+    return km
+
+
+_kmeans_cache = None
+
+
+def _load_kmeans() -> KMeans:
+    global _kmeans_cache
+    if _kmeans_cache is None:
+        if not os.path.exists(KMEANS_PATH):
+            _build_and_save_kmeans()
+        with open(KMEANS_PATH, "rb") as f:
+            _kmeans_cache = pickle.load(f)
+    return _kmeans_cache
+
+
+def get_cluster(profile: dict) -> int:
+    km  = _load_kmeans()
+    vec = encode_profile(profile).reshape(1, -1)
+    return int(km.predict(vec)[0])
+
+
+# ── Public API ─────────────────────────────────────────────────────────────────
+
+def rank_pools(user_profile: dict, pools: list) -> list:
+    """
+    Scores and ranks pools against the user's habit profile.
+
+    Args:
+        user_profile:  HabitProfile dict (Prisma enum values, snake or camel).
+        pools:         List of pool dicts. Each must have:
+                         id, targetSize, aggregate (dict of averaged habits).
+                       Optional: preferredCoRenters.
+
+    Returns:
+        Same list enriched with habitScore, arrangementScore, finalScore,
+        clusterMatch. Sorted descending by finalScore (best match first),
+        same-cluster pools prioritised.
+    """
+    if not pools:
+        return []
+
+    user_cluster = get_cluster(user_profile)
+    results = []
+
+    for pool in pools:
+        aggregate = pool.get("aggregate") or {}
+        h  = habit_score(user_profile, aggregate)
+        pref   = int(pool.get("preferredCoRenters") or pool.get("targetSize") or 2)
+        target = int(pool.get("targetSize") or 2)
+        a  = arrangement_score(pref, target)
+        f  = final_score(h, a)
+
+        pool_cluster  = get_cluster(aggregate) if aggregate else -1
+        cluster_match = (pool_cluster == user_cluster)
+
+        results.append({
+            **pool,
+            "habitScore":       h,
+            "arrangementScore": a,
+            "finalScore":       f,
+            "clusterMatch":     cluster_match,
+        })
+
+    results.sort(key=lambda p: (not p["clusterMatch"], -p["finalScore"]))
+    return results
+
+
+# ── CLI ────────────────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    _build_and_save_kmeans()
+    print("[match_model] Done.")
+
+
+__________init__.py------ml/models/__init__.py--------
+
+
+
+
+________fraud.py------ml/routers/fraud.py--------
+
+"""
+fraud.py — /ml/score-listing router
+Called by Express backend after a listing is saved to the DB.
+"""
+ 
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+from typing import Optional, List, Any
+ 
+router = APIRouter()
+ 
+ 
+class ScoreListingRequest(BaseModel):
+    """
+    Mirrors the Listing + owner fields that Express sends.
+    All fields except city and rent are optional — model degrades gracefully.
+    """
+    city:             str
+    rent:             float
+    bhkType:          Optional[str]       = "room"
+    photos:           Optional[List[str]] = []
+    description:      Optional[str]       = ""
+    account_age_days: Optional[int]       = 365
+    minimum_nights:   Optional[int]       = 1
+    owner:            Optional[dict]      = {}
+ 
+    class Config:
+        extra = "allow"   # accept full listing object from Express
+ 
+ 
+class ScoreListingResponse(BaseModel):
+    fraud_score: float = Field(..., ge=0.0, le=1.0)
+    is_flagged:  bool
+ 
+ 
+@router.post(
+    "/score-listing",
+    response_model=ScoreListingResponse,
+    summary="Score a listing for fraud",
+    description=(
+        "Internal endpoint — called by Express after listing creation. "
+        "Returns fraud_score (0–1) and is_flagged boolean."
+    ),
+)
+async def score_listing(body: ScoreListingRequest):
+    try:
+        from models.fraud_model import score
+        return score(body.model_dump())
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Scoring failed: {e}")
+
+
+________matching.py------ml/routers/matching.py--------
+
+"""
+matching.py — /ml/match-pools router
+Called by Express when GET /pools needs server-side scoring.
+"""
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from typing import Optional, Any
+
+router = APIRouter()
+
+
+class HabitProfileInput(BaseModel):
+    """User's habit profile. Accepts both camelCase (Express) and snake_case."""
+    diet:           str
+    smoking:        str
+    drinking:       str
+    cleanliness:    str
+    guests:         str
+    sleepSchedule:  Optional[str] = None
+    sleep_schedule: Optional[str] = None
+    workType:       Optional[str] = None
+    work_type:      Optional[str] = None
+
+    class Config:
+        extra = "allow"
+
+
+class PoolInput(BaseModel):
+    id:                 str
+    targetSize:         int
+    aggregate:          Optional[dict[str, Any]] = {}
+    preferredCoRenters: Optional[int]            = None
+    currentSize:        Optional[int]            = None
+    type:               Optional[str]            = None
+    status:             Optional[str]            = None
+
+    class Config:
+        extra = "allow"
+
+
+class MatchPoolsRequest(BaseModel):
+    userProfile: HabitProfileInput
+    pools:       list[PoolInput]
+
+
+@router.post(
+    "/match-pools",
+    summary="Score and rank pools for a user",
+    description=(
+        "Scores each pool's aggregate habit vector against the user's profile "
+        "using weighted cosine similarity + k-means cluster affinity. "
+        "Returns pools sorted best-match first."
+    ),
+)
+async def match_pools(body: MatchPoolsRequest):
+    try:
+        from models.match_model import rank_pools
+        ranked = rank_pools(
+            body.userProfile.model_dump(),
+            [p.model_dump() for p in body.pools],
+        )
+        return {"ranked_pools": ranked}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Matching failed: {e}")
+
+
+__________init__.py------ml/routers/__init__.py--------
+
+
+
+

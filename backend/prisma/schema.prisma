@@ -1,0 +1,250 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Core Platform ────────────────────────────────────────────────────────────
+
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  passwordHash  String
+  role          Role     @default(seeker)
+  createdAt     DateTime @default(now())
+
+  habitProfile  HabitProfile?
+  listings      Listing[]
+  savedListings SavedListing[]
+  tags          UserTag[]
+  reviews       ListingReview[]
+  poolMembers   PoolMember[]
+  sentMessages  Message[]
+}
+
+enum Role {
+  seeker
+  lister
+  both
+}
+
+model HabitProfile {
+  id             String        @id @default(uuid())
+  userId         String        @unique
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  diet           Diet
+  smoking        SmokingPref
+  drinking       DrinkingPref
+  sleepSchedule  SleepSchedule
+  workType       WorkType
+  cleanliness    Cleanliness
+  guests         GuestFreq
+  genderPref     String?
+
+  budgetMin      Int?
+  budgetMax      Int?
+  preferredArea  String?
+}
+
+enum Diet {
+  veg
+  non_veg
+  eggetarian
+}
+
+enum SmokingPref {
+  yes
+  no
+  okay_with_it
+}
+
+enum DrinkingPref {
+  yes
+  no
+  socially
+}
+
+enum SleepSchedule {
+  early
+  night_owl
+  flexible
+}
+
+enum WorkType {
+  wfh
+  office
+  college
+}
+
+enum Cleanliness {
+  high
+  moderate
+  chill
+}
+
+enum GuestFreq {
+  frequently
+  rarely
+  never
+}
+
+model Listing {
+  id           String        @id @default(uuid())
+  ownerId      String
+  owner        User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  title        String
+  description  String
+  rent         Int
+  bhkType      BHKType
+  maxOccupants Int
+  area         String
+  city         String
+  lat          Float?
+  lng          Float?
+  photos       String[]
+  status       ListingStatus @default(open)
+  fraudScore   Float?
+  isFlagged    Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+
+  savedBy      SavedListing[]
+  reviews      ListingReview[]
+  pools        Pool[]
+}
+
+enum BHKType {
+  one_bhk
+  two_bhk
+  three_bhk
+  room
+}
+
+enum ListingStatus {
+  open
+  filled
+  removed
+  pending
+}
+
+model SavedListing {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listingId String
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  savedAt   DateTime @default(now())
+
+  @@unique([userId, listingId])
+}
+
+model UserTag {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tag    String
+}
+
+model ListingReview {
+  id          String   @id @default(uuid())
+  listingId   String
+  listing     Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  reviewerId  String
+  reviewer    User     @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  rating      Int
+  comment     String?
+  createdAt   DateTime @default(now())
+
+  @@unique([listingId, reviewerId])
+}
+
+// ─── Pool & Messaging ─────────────────────────────────────────────────────────
+
+model Pool {
+  id               String     @id @default(uuid())
+  listingId        String?
+  listing          Listing?   @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  type             PoolType
+  targetSize       Int
+  currentSize      Int        @default(1)
+  habitScore       Float?
+  arrangementScore Float?
+  finalScore       Float?
+  status           PoolStatus @default(active)
+  preferredArea    String?
+  budgetPerHead    Int?
+  bhkPref          String?
+  createdAt        DateTime   @default(now())
+
+  members          PoolMember[]
+  exitVotes        PoolExitVote[]
+  thread           Thread?
+}
+
+enum PoolType {
+  anchored
+  open
+}
+
+enum PoolStatus {
+  active
+  pending_vote
+  open
+  disbanded
+}
+
+model PoolMember {
+  id                 String   @id @default(uuid())
+  poolId             String
+  pool               Pool     @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  preferredCoRenters Int?
+  okayRoomShare      Boolean  @default(false)
+  joinedAt           DateTime @default(now())
+
+  @@unique([poolId, userId])
+}
+
+model PoolExitVote {
+  id             String      @id @default(uuid())
+  poolId         String
+  pool           Pool        @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  leavingUserId  String
+  outcome        VoteOutcome @default(pending)
+  votesProceed   Int         @default(0)
+  votesReopen    Int         @default(0)
+  votesDisband   Int         @default(0)
+  expiresAt      DateTime
+  resolvedAt     DateTime?
+}
+
+enum VoteOutcome {
+  pending
+  proceed
+  reopen
+  disband
+}
+
+model Thread {
+  id        String    @id @default(uuid())
+  poolId    String    @unique
+  pool      Pool      @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  messages  Message[]
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  threadId  String
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  content   String
+  sentAt    DateTime @default(now())
+}
