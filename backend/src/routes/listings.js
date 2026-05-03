@@ -4,8 +4,6 @@ const { authenticate } = require("../middleware/auth");
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-// Calls ML microservice to score a listing. Fire-and-forget — listing goes
-// live immediately, score is applied when the ML service responds.
 async function triggerMLScoring(listingId) {
   try {
     const listing = await prisma.listing.findUnique({ where: { id: listingId } });
@@ -14,62 +12,82 @@ async function triggerMLScoring(listingId) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ listing }),
     });
-    if (!res.ok) return;
+    if (!res.ok) throw new Error("ML service error");
     const { fraud_score, is_flagged } = await res.json();
     await prisma.listing.update({
       where: { id: listingId },
-      data: { fraudScore: fraud_score, isFlagged: is_flagged, status: "open" },
+      data: { fraudScore: fraud_score, isFlagged: is_flagged },
     });
-  } catch {
-    // ML service unavailable — listing stays in pending, can be retried
-    console.error("ML scoring failed for listing", listingId);
+  } catch (e) {
+    console.error("[ML scoring] Failed:", e.message);
   }
 }
 
 // ── GET /listings ──────────────────────────────────────────────────────────────
-// Query params: city, budget_min, budget_max, bhk_type, area, tags (comma-sep)
 
 router.get("/", async (req, res) => {
-  const { city, budget_min, budget_max, bhk_type, area, tags } = req.query;
+  const { city, area, bhk_type, budget_min, budget_max } = req.query;
 
-  // FIX: removed `isFlagged: false` — flagged listings are returned to the
-  // frontend which shows a warning badge on them. Hiding them here was a bug.
   const where = {
-    status: { not: "removed" },
+    status: { in: ["open", "pending"] },
+    ...(city && { city: { contains: city, mode: "insensitive" } }),
+    ...(area && { area: { contains: area, mode: "insensitive" } }),
+    ...(bhk_type && { bhkType: bhk_type }),
+    ...(budget_min || budget_max ? {
+      rent: {
+        ...(budget_min && { gte: parseInt(budget_min) }),
+        ...(budget_max && { lte: parseInt(budget_max) }),
+      },
+    } : {}),
   };
-
-  if (city) where.city = { contains: city, mode: "insensitive" };
-  if (area) where.area = { contains: area, mode: "insensitive" };
-  if (bhk_type) where.bhkType = bhk_type;
-  if (budget_min || budget_max) {
-    where.rent = {};
-    if (budget_min) where.rent.gte = parseInt(budget_min);
-    if (budget_max) where.rent.lte = parseInt(budget_max);
-  }
-
-  // Tag filter: only return listings whose owner has all requested tags
-  // (Tags are user-created search labels, not listing attributes)
-  let ownerIds;
-  if (tags) {
-    const tagList = tags.split(",").map((t) => t.trim());
-    const usersWithTags = await prisma.userTag.findMany({
-      where: { tag: { in: tagList } },
-      select: { userId: true },
-    });
-    ownerIds = [...new Set(usersWithTags.map((u) => u.userId))];
-    where.ownerId = { in: ownerIds };
-  }
 
   const listings = await prisma.listing.findMany({
     where,
     include: {
-      owner: { select: { id: true, name: true, email: true } },
-      _count: { select: { reviews: true, savedBy: true } },
+      owner: { select: { id: true, name: true } },
+      _count: { select: { savedBy: true, reviews: true, pools: true } },
     },
     orderBy: { createdAt: "desc" },
   });
 
-  // Include flagged listings but mark them — frontend shows warning badge
+  return res.json(listings);
+});
+
+// ── GET /listings/mine ─────────────────────────────────────────────────────────
+// Lister dashboard — own listings with pools and interest requests attached.
+
+router.get("/mine", authenticate, async (req, res) => {
+  const listings = await prisma.listing.findMany({
+    where: {
+      ownerId: req.userId,
+      status: { not: "removed" },
+    },
+    include: {
+      pools: {
+        where: { status: { in: ["active", "pending_vote", "completed"] } },
+        include: {
+          members: { include: { user: { select: { id: true, name: true, email: true } } } },
+          leader: { select: { id: true, name: true, email: true } },
+        },
+      },
+      interests: {
+        where: { status: { in: ["pending", "accepted"] } },
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+          pool: {
+            include: {
+              members: { include: { user: { select: { id: true, name: true } } } },
+              leader: { select: { id: true, name: true, email: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      },
+      _count: { select: { savedBy: true, reviews: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
   return res.json(listings);
 });
 
@@ -95,33 +113,27 @@ router.get("/:id", async (req, res) => {
 // ── POST /listings ─────────────────────────────────────────────────────────────
 
 router.post("/", authenticate, async (req, res) => {
-  const { title, description, rent, bhkType, maxOccupants, area, city, lat, lng, photos } =
-    req.body;
+  const { title, description, rent, bhkType, maxOccupants, area, city, lat, lng, photos } = req.body;
 
   if (!title || !description || !rent || !bhkType || !maxOccupants || !area || !city) {
-    return res.status(400).json({ error: "Missing required listing fields" });
+    return res.status(400).json({ error: "title, description, rent, bhkType, maxOccupants, area, city are required" });
   }
 
   const listing = await prisma.listing.create({
     data: {
       ownerId: req.userId,
-      title,
-      description,
+      title, description,
       rent: parseInt(rent),
       bhkType,
       maxOccupants: parseInt(maxOccupants),
-      area,
-      city,
-      lat: lat ? parseFloat(lat) : null,
-      lng: lng ? parseFloat(lng) : null,
+      area, city,
+      ...(lat !== undefined && { lat: parseFloat(lat) }),
+      ...(lng !== undefined && { lng: parseFloat(lng) }),
       photos: photos ?? [],
-      status: "pending", // goes live after ML score returns
     },
   });
 
-  // Fire-and-forget ML scoring — don't await
   triggerMLScoring(listing.id);
-
   return res.status(201).json(listing);
 });
 
@@ -132,8 +144,7 @@ router.patch("/:id", authenticate, async (req, res) => {
   if (!listing) return res.status(404).json({ error: "Listing not found" });
   if (listing.ownerId !== req.userId) return res.status(403).json({ error: "Forbidden" });
 
-  const { title, description, rent, bhkType, maxOccupants, area, city, lat, lng, photos, status } =
-    req.body;
+  const { title, description, rent, bhkType, maxOccupants, area, city, lat, lng, photos, status } = req.body;
 
   const updated = await prisma.listing.update({
     where: { id: req.params.id },
@@ -162,7 +173,6 @@ router.delete("/:id", authenticate, async (req, res) => {
   if (!listing) return res.status(404).json({ error: "Listing not found" });
   if (listing.ownerId !== req.userId) return res.status(403).json({ error: "Forbidden" });
 
-  // Soft delete — keeps the record, removes from search results
   await prisma.listing.update({ where: { id: req.params.id }, data: { status: "removed" } });
   return res.status(204).send();
 });
@@ -229,6 +239,71 @@ router.post("/:id/reviews", authenticate, async (req, res) => {
   } catch {
     return res.status(409).json({ error: "You have already reviewed this listing" });
   }
+});
+
+// ── POST /listings/:id/interest ────────────────────────────────────────────────
+// Individual user (no pool) expresses interest in a listing.
+
+router.post("/:id/interest", authenticate, async (req, res) => {
+  const listing = await prisma.listing.findUnique({ where: { id: req.params.id } });
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+  if (listing.status !== "open") return res.status(400).json({ error: "Listing is not available" });
+  if (listing.ownerId === req.userId) return res.status(400).json({ error: "You cannot express interest in your own listing" });
+
+  try {
+    const interest = await prisma.listingInterest.create({
+      data: {
+        listingId: req.params.id,
+        type: "individual",
+        userId: req.userId,
+        poolId: null,
+        status: "pending",
+      },
+      include: { user: { select: { id: true, name: true, email: true } } },
+    });
+    return res.status(201).json(interest);
+  } catch {
+    return res.status(409).json({ error: "You have already expressed interest in this listing" });
+  }
+});
+
+// ── POST /listings/:id/interests/:interestId/accept ───────────────────────────
+// Lister accepts — listing goes filled, pool (if any) goes completed.
+
+router.post("/:id/interests/:interestId/accept", authenticate, async (req, res) => {
+  const listing = await prisma.listing.findUnique({ where: { id: req.params.id } });
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+  if (listing.ownerId !== req.userId) return res.status(403).json({ error: "Only the listing owner can accept interest" });
+
+  const interest = await prisma.listingInterest.findUnique({ where: { id: req.params.interestId } });
+  if (!interest) return res.status(404).json({ error: "Interest not found" });
+  if (interest.listingId !== req.params.id) return res.status(400).json({ error: "Interest does not belong to this listing" });
+
+  const ops = [
+    prisma.listingInterest.update({ where: { id: req.params.interestId }, data: { status: "accepted" } }),
+    prisma.listing.update({ where: { id: req.params.id }, data: { status: "filled" } }),
+  ];
+
+  if (interest.type === "pool" && interest.poolId) {
+    ops.push(prisma.pool.update({ where: { id: interest.poolId }, data: { status: "completed" } }));
+  }
+
+  await prisma.$transaction(ops);
+  return res.json({ message: "Interest accepted. Listing is now filled." });
+});
+
+// ── POST /listings/:id/interests/:interestId/reject ───────────────────────────
+
+router.post("/:id/interests/:interestId/reject", authenticate, async (req, res) => {
+  const listing = await prisma.listing.findUnique({ where: { id: req.params.id } });
+  if (!listing) return res.status(404).json({ error: "Listing not found" });
+  if (listing.ownerId !== req.userId) return res.status(403).json({ error: "Only the listing owner can reject interest" });
+
+  const interest = await prisma.listingInterest.findUnique({ where: { id: req.params.interestId } });
+  if (!interest) return res.status(404).json({ error: "Interest not found" });
+
+  await prisma.listingInterest.update({ where: { id: req.params.interestId }, data: { status: "rejected" } });
+  return res.json({ message: "Interest rejected." });
 });
 
 module.exports = router;

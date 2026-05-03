@@ -24,6 +24,12 @@ model User {
   reviews       ListingReview[]
   poolMembers   PoolMember[]
   sentMessages  Message[]
+
+  // new
+  ledPools           Pool[]               @relation("PoolLeader")
+  suggestedListings  PoolSuggestedListing[]
+  suggestionVotes    PoolSuggestionVote[]
+  listingInterests   ListingInterest[]
 }
 
 enum Role {
@@ -116,6 +122,10 @@ model Listing {
   savedBy      SavedListing[]
   reviews      ListingReview[]
   pools        Pool[]
+
+  // new
+  suggestedIn  PoolSuggestedListing[]
+  interests    ListingInterest[]
 }
 
 enum BHKType {
@@ -181,9 +191,17 @@ model Pool {
   bhkPref          String?
   createdAt        DateTime   @default(now())
 
+  // Pool leader — set to creator on creation, transfers on leader leave
+  leaderId         String?
+  leader           User?      @relation("PoolLeader", fields: [leaderId], references: [id], onDelete: SetNull)
+
   members          PoolMember[]
   exitVotes        PoolExitVote[]
   thread           Thread?
+
+  // new
+  suggestedListings PoolSuggestedListing[]
+  interests         ListingInterest[]
 }
 
 enum PoolType {
@@ -196,6 +214,7 @@ enum PoolStatus {
   pending_vote
   open
   disbanded
+  completed
 }
 
 model PoolMember {
@@ -247,4 +266,78 @@ model Message {
   sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
   content   String
   sentAt    DateTime @default(now())
+}
+
+// ─── Pool Listing Suggestions & Voting ───────────────────────────────────────
+// Tracks listings suggested by pool members inside an open pool.
+// Each suggestion can be upvoted/downvoted by members.
+
+model PoolSuggestedListing {
+  id          String   @id @default(uuid())
+  poolId      String
+  pool        Pool     @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  listingId   String
+  listing     Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  suggestedBy String
+  suggester   User     @relation(fields: [suggestedBy], references: [id], onDelete: Cascade)
+  upvotes     Int      @default(0)
+  downvotes   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  votes       PoolSuggestionVote[]
+
+  // A listing can only be suggested once per pool
+  @@unique([poolId, listingId])
+}
+
+model PoolSuggestionVote {
+  id           String               @id @default(uuid())
+  suggestionId String
+  suggestion   PoolSuggestedListing @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vote         VoteType             // up or down
+  createdAt    DateTime             @default(now())
+
+  // One vote per user per suggestion
+  @@unique([suggestionId, userId])
+}
+
+enum VoteType {
+  up
+  down
+}
+
+// ─── Listing Interest Requests ────────────────────────────────────────────────
+// Tracks interest sent to a lister — either from a pool (via pool leader)
+// or from an individual user directly from the listing page.
+
+model ListingInterest {
+  id          String         @id @default(uuid())
+  listingId   String
+  listing     Listing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  // Who sent the interest
+  type        InterestType   // pool or individual
+  userId      String         // the individual user or pool leader who sent it
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  poolId      String?        // only set if type = pool
+  pool        Pool?          @relation(fields: [poolId], references: [id], onDelete: SetNull)
+
+  status      InterestStatus @default(pending)
+  createdAt   DateTime       @default(now())
+
+  // One interest request per user/pool per listing
+  @@unique([listingId, userId, poolId])
+}
+
+enum InterestType {
+  pool
+  individual
+}
+
+enum InterestStatus {
+  pending
+  accepted
+  rejected
 }

@@ -11,14 +11,32 @@ export default function ListingDetail() {
   const [loading, setLoading] = useState(true)
   const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' })
   const [reviewMsg, setReviewMsg] = useState(null)
+  const [interestSent, setInterestSent] = useState(false)
+  const [interestLoading, setInterestLoading] = useState(false)
 
   useEffect(() => {
-    api.get(`/listings/${id}`).then(r => setListing(r.data)).catch(() => navigate('/listings')).finally(() => setLoading(false))
+    api.get(`/listings/${id}`)
+      .then(r => setListing(r.data))
+      .catch(() => navigate('/listings'))
+      .finally(() => setLoading(false))
   }, [id])
 
   const handleSave = async () => {
     try { await api.post(`/listings/${id}/save`); alert('Listing saved!') }
     catch { alert('Already saved or not logged in') }
+  }
+
+  const handleInterest = async () => {
+    if (!user) { navigate('/login'); return }
+    setInterestLoading(true)
+    try {
+      await api.post(`/listings/${id}/interest`)
+      setInterestSent(true)
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to send interest')
+    } finally {
+      setInterestLoading(false)
+    }
   }
 
   const handleReview = async (e) => {
@@ -35,6 +53,8 @@ export default function ListingDetail() {
 
   if (loading) return <div className="page-container" style={{ padding: '48px 0', textAlign: 'center', color: 'var(--text-hint)' }}>Loading...</div>
   if (!listing) return null
+
+  const isOwner = user?.id === listing.owner?.id
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--warm-white)' }}>
@@ -84,76 +104,122 @@ export default function ListingDetail() {
           </div>
         )}
 
-        <div className="card" style={{ padding: '28px', marginBottom: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+        {/* Main listing info */}
+        <div className="card" style={{ padding: '24px', marginBottom: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
             <div>
               <h1 style={{ fontSize: '24px', fontWeight: '600', marginBottom: '6px' }}>{listing.title}</h1>
-              <p style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>{listing.area}, {listing.city}</p>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                {listing.area}, {listing.city} · {bhkLabel[listing.bhkType]} · Up to {listing.maxOccupants} people
+              </p>
             </div>
-            <span style={{ fontSize: '28px', fontWeight: '700', color: 'var(--sage-800)' }}>
-              ₹{listing.rent.toLocaleString()}<span style={{ fontSize: '14px', fontWeight: '400', color: 'var(--text-hint)' }}>/mo</span>
-            </span>
+            <div style={{ textAlign: 'right' }}>
+              <p style={{ fontSize: '24px', fontWeight: '600', color: 'var(--sage-600)' }}>₹{listing.rent?.toLocaleString()}</p>
+              <p style={{ fontSize: '12px', color: 'var(--text-hint)' }}>per month</p>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', margin: '16px 0', flexWrap: 'wrap' }}>
-            <span className="badge-neutral">{bhkLabel[listing.bhkType]}</span>
-            <span className="badge-neutral">Max {listing.maxOccupants} people</span>
-            <span className="badge-neutral">{listing.status}</span>
-            {listing._count?.savedBy > 0 && <span className="badge-match">{listing._count.savedBy} saved</span>}
+          <p style={{ fontSize: '14px', color: 'var(--text-primary)', lineHeight: '1.6', marginBottom: '16px' }}>{listing.description}</p>
+
+          {/* Owner info */}
+          <div style={{ padding: '12px', background: 'var(--sage-50)', borderRadius: 'var(--radius-sm)', marginBottom: '16px', fontSize: '13px' }}>
+            <strong>Listed by:</strong> {listing.owner?.name}
+            {listing.owner?.email && (
+              <span style={{ marginLeft: '10px', color: 'var(--sage-700)' }}>
+                <a href={`mailto:${listing.owner.email}`} style={{ color: 'var(--sage-700)' }}>{listing.owner.email}</a>
+              </span>
+            )}
           </div>
 
-          <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: '1.7', marginBottom: '20px' }}>
-            {listing.description}
-          </p>
+          {/* Status badge */}
+          {listing.status !== 'open' && (
+            <div style={{ padding: '8px 12px', background: listing.status === 'filled' ? '#E8F5E9' : 'var(--amber-bg)',
+              borderRadius: 'var(--radius-sm)', marginBottom: '16px', fontSize: '13px',
+              color: listing.status === 'filled' ? '#2E7D32' : '#b8860b' }}>
+              {listing.status === 'filled' ? '✓ This listing has been filled' : `Status: ${listing.status}`}
+            </div>
+          )}
 
-          <div style={{ fontSize: '13px', color: 'var(--text-hint)', marginBottom: '16px' }}>
-            Listed by <strong style={{ color: 'var(--text-primary)' }}>{listing.owner?.name}</strong> · {new Date(listing.createdAt).toLocaleDateString()}
-          </div>
+          {/* Action buttons */}
+          {!isOwner && (
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              {/* Save */}
+              {user && (
+                <button className="btn-secondary" onClick={handleSave} style={{ padding: '8px 18px' }}>
+                  ♡ Save
+                </button>
+              )}
 
-          {user && (
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button className="btn-primary" onClick={handleSave}>Save listing</button>
-              <button className="btn-secondary" onClick={() => navigate('/pools')}>Find flatmates for this</button>
+              {/* Find Flatmates — goes to pools filtered by THIS listing */}
+              <button
+                className="btn-secondary"
+                onClick={() => navigate(`/pools?listing_id=${id}`)}
+                style={{ padding: '8px 18px' }}
+              >
+                👥 Find Flatmates
+              </button>
+
+              {/* Interested — individual interest, shown to lister on dashboard */}
+              {listing.status === 'open' && (
+                <button
+                  className="btn-primary"
+                  onClick={handleInterest}
+                  disabled={interestSent || interestLoading}
+                  style={{ padding: '8px 18px' }}
+                >
+                  {interestSent ? '✓ Interest Sent' : interestLoading ? 'Sending...' : '🏠 Interested'}
+                </button>
+              )}
             </div>
           )}
         </div>
 
         {/* Reviews */}
-        <div className="card" style={{ padding: '28px' }}>
-          <h2 style={{ fontSize: '18px', fontWeight: '500', marginBottom: '20px' }}>
+        <div className="card" style={{ padding: '24px', marginBottom: '20px' }}>
+          <h3 style={{ fontSize: '16px', fontWeight: '500', marginBottom: '16px' }}>
             Reviews ({listing.reviews?.length || 0})
-          </h2>
+          </h3>
 
-          {user && (
-            <form onSubmit={handleReview} style={{ marginBottom: '24px', paddingBottom: '24px', borderBottom: '0.5px solid #eee' }}>
-              <div style={{ display: 'flex', gap: '10px', marginBottom: '10px', alignItems: 'center' }}>
-                <label style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Rating:</label>
-                <select className="input" value={reviewForm.rating} onChange={e => setReviewForm({ ...reviewForm, rating: parseInt(e.target.value) })}
-                  style={{ width: '70px' }}>
-                  {[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>{n}★</option>)}
-                </select>
-              </div>
-              <textarea className="input" placeholder="Write a review..." value={reviewForm.comment}
-                onChange={e => setReviewForm({ ...reviewForm, comment: e.target.value })}
-                style={{ minHeight: '80px', resize: 'vertical', marginBottom: '10px' }} />
-              {reviewMsg && <p style={{ fontSize: '13px', color: 'var(--red-text)', marginBottom: '8px' }}>{reviewMsg}</p>}
-              <button className="btn-primary" type="submit">Submit Review</button>
-            </form>
+          {listing.reviews?.length === 0 && (
+            <p style={{ fontSize: '13px', color: 'var(--text-hint)', marginBottom: '16px' }}>No reviews yet.</p>
           )}
 
-          {listing.reviews?.length === 0 ? (
-            <p style={{ color: 'var(--text-hint)', fontSize: '14px' }}>No reviews yet.</p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {listing.reviews.map(r => (
-                <div key={r.id} style={{ paddingBottom: '16px', borderBottom: '0.5px solid #f0f0f0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <strong style={{ fontSize: '14px' }}>{r.reviewer?.name}</strong>
-                    <span style={{ fontSize: '13px', color: 'var(--sage-600)' }}>{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</span>
-                  </div>
-                  {r.comment && <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: '1.6' }}>{r.comment}</p>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '20px' }}>
+            {listing.reviews?.map(review => (
+              <div key={review.id} style={{ padding: '12px', background: 'var(--warm-white)', borderRadius: 'var(--radius-sm)', border: '1px solid #E0DED8' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                  <span style={{ fontSize: '13px', fontWeight: '500' }}>{review.reviewer?.name}</span>
+                  <span style={{ fontSize: '13px', color: 'var(--sage-600)' }}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</span>
                 </div>
-              ))}
+                {review.comment && <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>{review.comment}</p>}
+                <p style={{ fontSize: '11px', color: 'var(--text-hint)', marginTop: '4px' }}>{new Date(review.createdAt).toLocaleDateString()}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Leave a review */}
+          {user && !isOwner && (
+            <div>
+              <h4 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '10px' }}>Leave a review</h4>
+              {reviewMsg && (
+                <div style={{ padding: '8px 12px', background: 'var(--red-bg)', borderRadius: 'var(--radius-sm)', fontSize: '12px', color: 'var(--red-text)', marginBottom: '10px' }}>
+                  {reviewMsg}
+                </div>
+              )}
+              <form onSubmit={handleReview} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  {[1,2,3,4,5].map(n => (
+                    <button key={n} type="button"
+                      onClick={() => setReviewForm(f => ({ ...f, rating: n }))}
+                      style={{ fontSize: '20px', background: 'none', border: 'none', cursor: 'pointer',
+                        color: n <= reviewForm.rating ? 'var(--sage-600)' : '#ccc' }}>★</button>
+                  ))}
+                </div>
+                <textarea className="input" placeholder="Write a comment (optional)" value={reviewForm.comment}
+                  onChange={e => setReviewForm(f => ({ ...f, comment: e.target.value }))}
+                  style={{ resize: 'vertical', minHeight: '80px' }} />
+                <button className="btn-primary" type="submit" style={{ alignSelf: 'flex-start' }}>Submit Review</button>
+              </form>
             </div>
           )}
         </div>

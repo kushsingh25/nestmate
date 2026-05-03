@@ -10,6 +10,8 @@ export default function Navbar() {
     navigate('/')
   }
 
+  const isLister = user?.role === 'lister' || user?.role === 'both'
+
   return (
     <nav style={{
       background: '#fff',
@@ -40,11 +42,25 @@ export default function Navbar() {
           <Link to="/pools" style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
             Pools
           </Link>
+
+          {/* Only visible to listers and both-role users */}
+          {user && isLister && (
+            <>
+              <Link to="/listings/new" style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
+                Post a Listing
+              </Link>
+              <Link to="/dashboard" style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
+                Dashboard
+              </Link>
+            </>
+          )}
+
           {user && (
             <Link to="/profile" style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
               Profile
             </Link>
           )}
+
           {user ? (
             <button className="btn-ghost" style={{ padding: '7px 16px', fontSize: '13px' }} onClick={handleLogout}>
               Log out
@@ -52,14 +68,10 @@ export default function Navbar() {
           ) : (
             <div style={{ display: 'flex', gap: '8px' }}>
               <Link to="/login">
-                <button className="btn-ghost" style={{ padding: '7px 16px', fontSize: '13px' }}>
-                  Log in
-                </button>
+                <button className="btn-ghost" style={{ padding: '7px 16px', fontSize: '13px' }}>Log in</button>
               </Link>
               <Link to="/register">
-                <button className="btn-primary" style={{ padding: '7px 16px', fontSize: '13px' }}>
-                  Sign up
-                </button>
+                <button className="btn-primary" style={{ padding: '7px 16px', fontSize: '13px' }}>Sign up</button>
               </Link>
             </div>
           )}
